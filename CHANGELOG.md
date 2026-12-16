@@ -2,6 +2,22 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
+Version 0.5.0 – 16.12.2026
+- Added: SSH-Discovery für Debian-Systeme (Proxmox-Host, PBS, Container, VMs, Server) über das Lesekonto nexora-ro: Betriebssystem, Kernel, CPU, RAM, Pakete mit verfügbaren Updates (Sicherheitsupdates gekennzeichnet), Dienste mit Zustand und Autostart, offene Ports, Netzwerk, Gateway und DNS-Server.
+- Added: nexora-helper (nur lesend, per sudo genau „nexora-helper inventory“): offene Ports mit Prozess, Docker-Container und Compose-Projekte.
+- Added: Nexora erzeugt ein eigenes Ed25519-Schlüsselpaar (verschlüsselt gespeichert, Wechsel möglich) und liefert ein Setup-Skript je Ziel. Das Skript richtet Konto, Schlüssel (nur von der Adresse von Nexora, mit restrict), Helper und sudo-Regel ein und lässt sich mit --remove rückgängig machen.
+- Added: Hostkey-Verwaltung: Beim ersten Kontakt liest Nexora den Hostkey ohne Anmeldung und nutzt ihn erst nach Bestätigung; danach wird er strikt geprüft. Ändert er sich, wird nicht angemeldet und der neue Schlüssel zur Bestätigung angezeigt.
+- Added: Seite SSH mit Mehrfachauswahl (ein-/ausschalten, Hostkeys gesammelt bestätigen, abfragen), Zeitplan für alle Ziele (Standard stündlich) und Reiter „System“ am Asset (Pakete mit Suche, Dienste, Ports, Container) samt SSH-Zugang.
+- Added: Paketbestand je Asset in der Datenbank; Änderungen (neu, entfernt, aktualisiert) zusammengefasst in der Historie.
+- Added: Asset-Übersicht mit Netzwerkdaten: primäre Adresse, Subnetz, Gateway und DNS-Server mit Herkunft (vom System, aus Proxmox, aus dem Netz).
+- Added: Netze haben DNS-Server; Proxmox liefert Gateway und Nameserver aus LXC- und Cloud-Init-Konfiguration.
+- Added: Freigabeliste mit Mehrfachauswahl: ausgewählte oder alle Funde übernehmen bzw. ignorieren; Fehler einzelner Funde betreffen die übrigen nicht.
+- Added: Migration 0005 (SSH-Schlüssel, Ziele, Pakete, DNS-Server je Netz, Zeitplan).
+- Changed: Wird ein Proxmox-Knoten übernommen oder zugeordnet, werden seine bereits erfassten Gäste (LXC und VMs) sofort untergeordnet; beim Übernehmen mehrerer Funde kommt der Knoten zuerst.
+- Changed: Keine Beispielwerte mehr in leeren Eingabefeldern der Asset-Seiten; wo nötig erklärt ein Hinweis das Format.
+- Fixed: Antworten mit chunked-Übertragung über 64 KiB wurden von der Proxmox-Abfrage fälschlich abgelehnt; das Einlesen arbeitet jetzt in linearer Zeit statt quadratisch.
+- Security: SSH-Ziele werden wie API-Ziele geprüft (kein Loopback, Link-Local usw.); nur feste, lesende Befehle; Zeit- und Größenlimit je Befehl; kein Agent, keine Weiterleitungen, keine lokale SSH-Konfiguration.
+
 Version 0.4.0 – 16.12.2026
 - Added: Discovery-Quellen für Proxmox VE und Proxmox Backup Server mit reinem Lese-Token (PVEAuditor bzw. Audit); Anlegen, Bearbeiten, Löschen, Intervall je Quelle (5 bis 10080 Minuten oder nur manuell), manueller Start.
 - Added: Zertifikatsprüfung vor dem Anlegen: Nexora zeigt Fingerabdruck, Aussteller und Gültigkeit; gespeichert wird erst nach Bestätigung. Alternativ Prüfung über die System-CAs (für ACME-Zertifikate).

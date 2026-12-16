@@ -187,6 +187,19 @@ class LinkIn(Input):
     asset_id: uuid.UUID
 
 
+class BulkIn(Input):
+    action: Literal["accept", "ignore"]
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
+class BulkResultOut(BaseModel):
+    id: uuid.UUID
+    name: str | None = None
+    ok: bool
+    asset_id: uuid.UUID | None = None
+    error: str | None = None
+
+
 def _asset_ref(asset: Asset) -> AssetRef:
     return AssetRef(id=asset.id, name=asset.name, asset_type=asset.asset_type)
 
@@ -311,6 +324,13 @@ async def list_candidates(
 ) -> list[CandidateOut]:
     wanted = None if state == "all" else CandidateStatus(state)
     return [CandidateOut.of(c, n, a) for c, n, a in await discovery.list_candidates(db, wanted)]
+
+
+@router.post("/candidates/bulk", response_model=list[BulkResultOut])
+async def bulk_candidates(body: BulkIn, principal: AdminPrincipal, db: Db) -> list[BulkResultOut]:
+    ids = list(dict.fromkeys(body.ids))
+    results = await discovery.bulk(db, ids, body.action, principal.user)
+    return [BulkResultOut.model_validate(r) for r in results]
 
 
 @router.post("/candidates/{candidate_id}/accept", response_model=AssetRef)

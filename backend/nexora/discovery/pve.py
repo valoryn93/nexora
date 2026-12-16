@@ -98,6 +98,32 @@ def _tags(value: Any) -> list[str]:
     return sorted({t for t in re.split(r"[;,\s]+", value) if t})
 
 
+def config_gateway(config: dict[str, Any], kind: str) -> str | None:
+    """Standard-Gateway aus der Konfiguration (LXC: netN gw=, VM: Cloud-Init ipconfigN gw=)."""
+    pattern = r"net\d{1,2}" if kind == "lxc" else r"ipconfig\d{1,2}"
+    keys = sorted(
+        (k for k in config if re.fullmatch(pattern, k)), key=lambda k: int(re.sub(r"\D", "", k))
+    )
+    for key in keys:
+        gateway = parse_options(config[key]).get("gw")
+        if gateway:
+            try:
+                return str(ipaddress.ip_address(gateway))
+            except ValueError:
+                continue
+    return None
+
+
+def config_nameservers(config: dict[str, Any]) -> list[str]:
+    result = []
+    for raw in str(config.get("nameserver") or "").replace(",", " ").split():
+        try:
+            result.append(str(ipaddress.ip_address(raw)))
+        except ValueError:
+            continue
+    return list(dict.fromkeys(result))[:6]
+
+
 def _net_keys(config: dict[str, Any]) -> list[str]:
     keys = [k for k in config if re.fullmatch(r"net\d{1,2}", k)]
     return sorted(keys, key=lambda k: int(k[3:]))
@@ -368,6 +394,8 @@ class PveCollector:
             "os.type": config.get("ostype"),
             "memory.bytes": (_int(config.get("memory")) or 0) * _MIB or _int(item.get("maxmem")),
             "disk.bytes": _int(item.get("maxdisk")),
+            "pve.gateway": config_gateway(config, "lxc" if kind == "lxc" else "qemu"),
+            "pve.nameserver": config_nameservers(config) or None,
         }
         if kind == "qemu":
             cores = (_int(config.get("cores")) or 1) * (_int(config.get("sockets")) or 1)

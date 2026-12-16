@@ -209,4 +209,4 @@ def test_cli_create_admin_and_reset(
     capsys.readouterr()
 
     assert main(["status"]) == EXIT_OK
-    assert json.loads(capsys.readouterr().out)["database_revision"] == "0004_discovery"
+    assert json.loads(capsys.readouterr().out)["database_revision"] == "0005_ssh"

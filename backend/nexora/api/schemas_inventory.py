@@ -226,8 +226,27 @@ class FactOut(BaseModel):
         return cls(key=f.key, value=f.value, source=f.source, collected_at=f.collected_at)
 
 
+class NetworkRef(BaseModel):
+    id: uuid.UUID
+    name: str
+    cidr: str
+
+
+class NetworkSummaryOut(BaseModel):
+    primary_address: str | None
+    interface: str | None
+    network: NetworkRef | None
+    subnet: str | None
+    gateway: str | None
+    # system (SSH), pve (Proxmox-Konfiguration) oder network (Netz in Nexora)
+    gateway_source: str | None
+    dns_servers: list[str]
+    dns_source: str | None
+
+
 class AssetDetailOut(BaseModel):
     asset: AssetOut
+    network: NetworkSummaryOut
     parent: AssetRef | None
     children: list[AssetRef]
     interfaces: list[InterfaceOut]
@@ -316,11 +335,24 @@ class ChangeEventOut(BaseModel):
 # ---------------------------------------------------------------------- Netze
 
 
+def _ip_address(value: str) -> str:
+    import ipaddress
+
+    try:
+        return str(ipaddress.ip_address(value.strip()))
+    except ValueError:
+        raise ValueError(f"'{value}' ist keine gültige IP-Adresse") from None
+
+
+DnsServer = Annotated[str, StringConstraints(max_length=45), AfterValidator(_ip_address)]
+
+
 class NetworkIn(Input):
     name: Name
     vlan_id: VlanId | None = None
     cidr: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=50)]
     gateway: Opt50 = None
+    dns_servers: Annotated[list[DnsServer], Field(max_length=6, default_factory=list)]
     purpose: OptText = None
     description: OptLongText = None
 
@@ -332,10 +364,11 @@ class NetworkUpdateIn(Input):
         str | None, StringConstraints(strip_whitespace=True, min_length=3, max_length=50)
     ] = None
     gateway: Opt50 = None
+    dns_servers: Annotated[list[DnsServer], Field(max_length=6)] | None = None
     purpose: OptText = None
     description: OptLongText = None
 
-    @field_validator("name", "cidr")
+    @field_validator("name", "cidr", "dns_servers")
     @classmethod
     def _not_null(cls, value: Any) -> Any:
         if value is None:
@@ -349,6 +382,7 @@ class NetworkOut(BaseModel):
     vlan_id: int | None
     cidr: str
     gateway: str | None
+    dns_servers: list[str]
     purpose: str | None
     description: str | None
     address_count: int
@@ -369,6 +403,7 @@ class NetworkOut(BaseModel):
             vlan_id=n.vlan_id,
             cidr=str(n.cidr),
             gateway=str(n.gateway) if n.gateway is not None else None,
+            dns_servers=[str(d) for d in n.dns_servers or []],
             purpose=n.purpose,
             description=n.description,
             address_count=address_count,

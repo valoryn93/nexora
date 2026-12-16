@@ -48,11 +48,25 @@ Log = Callable[[str, str], Awaitable[None]]
 
 DISCOVERY = RecordSource.DISCOVERY
 # Häufig wechselnde Werte: aktuell halten, aber nicht in die Historie schreiben
-VOLATILE_FACTS = frozenset({"pve.status", "backup", "pbs.datastores"})
+VOLATILE_FACTS = frozenset(
+    {
+        "pve.status",
+        "backup",
+        "pbs.datastores",
+        "system.services",
+        "system.failed_services",
+        "system.ports",
+        "system.packages_count",
+        "system.upgradable_count",
+        "system.security_updates",
+        "docker.containers",
+    }
+)
 # Eigenschaften, für die eine Quellenart zuständig ist (nur diese entfernt sie wieder)
 OWNED_FACT_PREFIXES: dict[str, tuple[str, ...]] = {
     "pve": ("pve.", "os.", "cpu.", "memory.", "disk."),
     "pbs": ("pbs.",),
+    "ssh": ("system.", "docker.", "network."),
 }
 _GUEST_KEY = re.compile(r"^pve:[^:]+:(vm|lxc):(\d+)$")
 
@@ -334,6 +348,7 @@ class Reconciler:
             source=DISCOVERY,
         )
         await self.apply(asset, obs)
+        await self.adopt_guests(asset, obs)
         await self.log(f"Asset angelegt: {obs.name} ({obs.external_key})", "info")
         return asset
 
@@ -350,17 +365,75 @@ class Reconciler:
             source=DISCOVERY,
         )
         await self.apply(asset, obs)
+        await self.adopt_guests(asset, obs)
+
+    async def adopt_guests(self, node: Asset, obs: Observation) -> int:
+        """Ordnet bereits erfasste Gäste eines Proxmox-Knotens sofort dem Knoten unter.
+
+        Greift beim Übernehmen oder Zuordnen eines Knotens, damit Gäste, die vor dem
+        Knoten aufgenommen wurden, nicht erst beim nächsten Lauf eingeordnet werden.
+        """
+        match = re.match(r"^(pve:[^:]+:)node:(.+)$", obs.external_key)
+        if match is None:
+            return 0
+        prefix, node_name = match.groups()
+        guest_ids = [
+            asset_id
+            for key, asset_id in (await self.external_keys()).items()
+            if re.match(rf"^{re.escape(prefix)}(vm|lxc):\d+$", key) and asset_id != node.id
+        ]
+        if not guest_ids:
+            return 0
+        on_node = set(
+            (
+                await self.db.execute(
+                    select(AssetFact.asset_id).where(
+                        AssetFact.asset_id.in_(guest_ids),
+                        AssetFact.key == "pve.node",
+                        AssetFact.value == func.to_jsonb(node_name),
+                    )
+                )
+            ).scalars()
+        )
+        adopted = 0
+        for asset_id in sorted(on_node):
+            guest = await self.db.get(Asset, asset_id, with_for_update=True)
+            if guest is None or "parent_id" in guest.locked_fields:
+                continue
+            diff = history.apply_changes(guest, {"parent_id": node.id})
+            if not diff:
+                continue
+            guest.version += 1
+            await history.record(
+                self.db,
+                object_type="asset",
+                object_id=guest.id,
+                asset_id=guest.id,
+                action="updated",
+                changes=diff,
+                actor=self.actor,
+                source=DISCOVERY,
+            )
+            adopted += 1
+        if adopted:
+            await self.log(f"{adopted} Gäste dem Knoten {node.name} untergeordnet.", "info")
+        await self.db.flush()
+        return adopted
 
     async def apply(self, asset: Asset, obs: Observation) -> bool:
         """Überträgt einen Fund auf ein Asset. Liefert True bei Änderungen."""
         kind = _source_kind(obs.external_key)
         identities = [k for k, v in (await self.external_keys()).items() if v == asset.id]
         # Ein PBS, das als Gast läuft, beschreibt die PVE-Quelle; PBS liefert nur Eigenschaften.
-        secondary = kind == "pbs" and any(_source_kind(k) == "pve" for k in identities)
+        # Ebenso SSH: Name, Netz und Einordnung kommen dann aus Proxmox.
+        secondary = kind in ("pbs", "ssh") and any(
+            _source_kind(k) in ("pve", "pbs") for k in identities if k != obs.external_key
+        )
 
         changes: dict[str, Any] = {}
         if not secondary:
-            wanted: dict[str, Any] = {"name": obs.name}
+            # SSH ändert den Namen nicht (von Hand oder aus Proxmox vergeben)
+            wanted: dict[str, Any] = {} if kind == "ssh" else {"name": obs.name}
             if obs.hostname and await self._hostname_free(asset, obs.hostname):
                 wanted["hostname"] = obs.hostname
             if obs.parent_key:

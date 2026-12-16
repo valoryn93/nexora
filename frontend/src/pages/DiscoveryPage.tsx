@@ -411,6 +411,8 @@ export function SourceFormPage() {
 
 // ------------------------------------------------------------------ Freigabeliste
 
+type BulkResult = { id: string; name: string | null; ok: boolean; asset_id: string | null; error: string | null };
+
 function LinkPicker({ candidate, onDone }: { candidate: Candidate; onDone: (assetId: string) => Promise<void> }) {
   const [query, setQuery] = useState(candidate.hostname ?? candidate.name);
   const [term, setTerm] = useState<string | null>(null);
@@ -449,6 +451,7 @@ export function CandidatesPage() {
   const queryClient = useQueryClient();
   const [view, setView] = useState<"pending" | "ignored">("pending");
   const [linking, setLinking] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState<{ kind: "error" | "success"; text: string } | null>(null);
   const candidates = useQuery({
     queryKey: ["discovery", "candidates", view],
@@ -468,15 +471,69 @@ export function CandidatesPage() {
     }
   };
 
+  const items = candidates.data ?? [];
+  const selectable = admin && view === "pending";
+  const chosen = items.filter((c) => selected.has(c.id)).map((c) => c.id);
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const bulk = async (action: "accept" | "ignore", ids: string[]) => {
+    if (ids.length === 0) return;
+    setMessage(null);
+    try {
+      const results = await api.post<BulkResult[]>("/discovery/candidates/bulk", { action, ids });
+      const ok = results.filter((r) => r.ok).length;
+      const failed = results.filter((r) => !r.ok);
+      const verb = action === "accept" ? "übernommen" : "ignoriert";
+      setSelected(new Set());
+      setMessage(
+        failed.length
+          ? { kind: "error", text: `${ok} ${verb}, ${failed.length} fehlgeschlagen: ${failed.map((r) => `${r.name ?? r.id}: ${r.error}`).join("; ")}` }
+          : { kind: "success", text: `${ok} Fund(e) ${verb}.` },
+      );
+      await queryClient.invalidateQueries({ queryKey: ["discovery"] });
+      await queryClient.invalidateQueries({ queryKey: ["system", "summary"] });
+      await queryClient.invalidateQueries({ queryKey: ["assets"] });
+    } catch (err) {
+      setMessage({ kind: "error", text: errorMessage(err) });
+    }
+  };
+
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">Freigabeliste</h1>
       <SubNav />
-      <Select label="Anzeigen" value={view} onChange={(e) => setView(e.target.value as "pending" | "ignored")}>
+      <Select label="Anzeigen" value={view} onChange={(e) => { setView(e.target.value as "pending" | "ignored"); setSelected(new Set()); }}>
         <option value="pending">Neue Funde</option>
         <option value="ignored">Ignorierte Funde</option>
       </Select>
       {message && <Alert kind={message.kind}>{message.text}</Alert>}
+      {selectable && items.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" onClick={() => setSelected(chosen.length === items.length ? new Set() : new Set(items.map((c) => c.id)))}>
+            {chosen.length === items.length ? "Auswahl aufheben" : "Alle auswählen"}
+          </Button>
+          <Button disabled={chosen.length === 0} onClick={() => bulk("accept", chosen)}>
+            Ausgewählte übernehmen ({chosen.length})
+          </Button>
+          <Button variant="ghost" disabled={chosen.length === 0} onClick={() => bulk("ignore", chosen)}>
+            Ausgewählte ignorieren
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              if (window.confirm(`Alle ${items.length} Funde als neue Assets übernehmen?`)) void bulk("accept", items.map((c) => c.id));
+            }}
+          >
+            Alle übernehmen
+          </Button>
+        </div>
+      )}
       {candidates.error && <Alert>{errorMessage(candidates.error)}</Alert>}
       {candidates.data?.length === 0 && (
         <p className="text-sm text-slate-600 dark:text-slate-400">
@@ -484,10 +541,21 @@ export function CandidatesPage() {
         </p>
       )}
       <ul className="flex flex-col gap-3">
-        {candidates.data?.map((c) => (
+        {items.map((c) => (
           <li key={c.id} className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-medium">{c.name}</h2>
+              <div className="flex items-center gap-3">
+                {selectable && (
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5"
+                    aria-label={`${c.name} auswählen`}
+                    checked={selected.has(c.id)}
+                    onChange={() => toggle(c.id)}
+                  />
+                )}
+                <h2 className="text-lg font-medium">{c.name}</h2>
+              </div>
               <Badge tone="info">{CANDIDATE_TYPE_LABEL[c.asset_type] ?? c.asset_type}</Badge>
             </div>
             <dl className="mt-2 divide-y divide-slate-200 dark:divide-slate-800">

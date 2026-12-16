@@ -102,8 +102,26 @@ export type Address = {
 
 export type Fact = { key: string; value: unknown; source: Source; collected_at: string };
 
+export type NetworkSummary = {
+  primary_address: string | null;
+  interface: string | null;
+  network: { id: string; name: string; cidr: string } | null;
+  subnet: string | null;
+  gateway: string | null;
+  gateway_source: "system" | "pve" | "network" | null;
+  dns_servers: string[];
+  dns_source: "system" | "pve" | "network" | null;
+};
+
+export const VALUE_SOURCE_LABEL: Record<string, string> = {
+  system: "vom System",
+  pve: "aus Proxmox",
+  network: "aus dem Netz",
+};
+
 export type AssetDetail = {
   asset: Asset;
+  network: NetworkSummary;
   parent: AssetRef | null;
   children: AssetRef[];
   interfaces: Interface[];
@@ -128,6 +146,7 @@ export type Network = {
   vlan_id: number | null;
   cidr: string;
   gateway: string | null;
+  dns_servers: string[];
   purpose: string | null;
   description: string | null;
   address_count: number;

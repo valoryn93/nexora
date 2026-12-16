@@ -3,19 +3,20 @@
 Selbst gehostete Plattform, die das Homelab weitgehend automatisch dokumentiert
 und in einer späteren Ausbaustufe Wartung und Updates steuert.
 
-**Stand:** Version 0.4.0 – Phase 4 (Discovery für Proxmox VE und PBS).
+**Stand:** Version 0.5.0 – Phase 5 (SSH-Discovery für Debian-Systeme).
 Verfügbar sind Anmeldung mit optionaler Zwei-Faktor-Anmeldung, Benutzer- und
 Rechteverwaltung, Audit-Log, Assets, Schnittstellen, IP-Adressen und Netze mit
 Änderungshistorie, die Job-Engine mit Worker-Dienst sowie die automatische
-Erfassung von Proxmox-Knoten, VMs, Containern und dem Sicherungsstand aus dem PBS.
+Erfassung von Proxmox-Knoten, VMs, Containern und dem Sicherungsstand aus dem PBS
+sowie Pakete, Updates, Dienste, Ports und Docker-Container per SSH.
 
 ## Installation (Debian 13, amd64)
 
 Empfohlen ist ein unprivilegierter LXC mit 2 vCPU, 2 GB RAM und 16 GB Disk.
 
 ```bash
-unzip nexora-0.4.0.zip
-cd nexora-0.4.0
+unzip nexora-0.5.0.zip
+cd nexora-0.5.0
 sudo ./install.sh
 ```
 
@@ -54,6 +55,20 @@ Für IP-Adressen von VMs braucht das Token zusätzlich das Recht
 QEMU-Gast-Agent laufen. Ändert sich das Zertifikat eines Servers, stoppt die
 Abfrage, ohne das Token zu senden. Dann in der Quelle das Zertifikat neu prüfen
 und bestätigen.
+
+## SSH-Discovery einrichten (Debian-Systeme)
+
+1. Unter **SSH** den Schlüssel von Nexora erzeugen.
+2. Das **Setup-Skript** herunterladen und auf jedem Zielsystem einmal als root
+   ausführen (`sh nexora-setup.sh`). Es legt das Konto `nexora-ro` an, das sich
+   nur mit dem Schlüssel von Nexora und nur von dessen Adresse anmelden darf,
+   installiert `/usr/local/sbin/nexora-helper` und erlaubt per sudo nur
+   `nexora-helper inventory`. Für Ports mit Prozessen und Docker-Daten muss
+   `sudo` installiert sein. Entfernen: `sh nexora-setup.sh --remove`.
+3. Unter **SSH → Ziele** die Systeme auswählen und einschalten. Adresse ist die
+   primäre IP; abweichend lässt sie sich am Asset im Reiter „System“ setzen.
+4. **Abfragen**: Beim ersten Kontakt zeigt Nexora den Hostkey. Mit der Ausgabe
+   des Setup-Skripts vergleichen und bestätigen, danach erneut abfragen.
 
 **Master-Schlüssel sichern:** `/etc/nexora/secrets/master.key` verschlüsselt
 gespeicherte Geheimnisse (z. B. Zwei-Faktor-Schlüssel). Bitte getrennt von

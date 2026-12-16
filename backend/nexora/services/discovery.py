@@ -336,6 +336,49 @@ async def link(
     return asset
 
 
+_ACCEPT_ORDER = {"pve_node": 0, "pbs": 1}
+
+
+async def bulk(
+    db: AsyncSession, candidate_ids: list[uuid.UUID], action: str, actor: User
+) -> list[dict[str, Any]]:
+    """Mehrere Funde auf einmal übernehmen oder ignorieren.
+
+    Knoten werden zuerst übernommen, damit ihre Gäste gleich untergeordnet werden.
+    Jeder Fund läuft in einem eigenen Sicherungspunkt: ein Fehler betrifft nur ihn.
+    """
+    rows = list(
+        (
+            await db.execute(
+                select(DiscoveryCandidate)
+                .where(DiscoveryCandidate.id.in_(candidate_ids))
+                .with_for_update()
+            )
+        ).scalars()
+    )
+    found = {c.id for c in rows}
+    results: list[dict[str, Any]] = [
+        {"id": cid, "ok": False, "error": "Den Fund gibt es nicht (mehr)."}
+        for cid in candidate_ids
+        if cid not in found
+    ]
+    rows.sort(key=lambda c: (_ACCEPT_ORDER.get(c.asset_type, 2), c.name))
+    for candidate in rows:
+        entry: dict[str, Any] = {"id": candidate.id, "name": candidate.name}
+        try:
+            async with db.begin_nested():
+                if action == "accept":
+                    asset = await accept(db, candidate, actor)
+                    entry["asset_id"] = asset.id
+                else:
+                    await set_ignored(db, candidate, True)
+            entry["ok"] = True
+        except (ConflictError, ValidationFailed, NotFoundError) as exc:
+            entry.update(ok=False, error=exc.detail)
+        results.append(entry)
+    return results
+
+
 async def set_ignored(
     db: AsyncSession, candidate: DiscoveryCandidate, ignored: bool
 ) -> DiscoveryCandidate:

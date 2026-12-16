@@ -98,6 +98,7 @@ class Network(Base):
     vlan_id: Mapped[int | None] = mapped_column(Integer)
     cidr: Mapped[str] = mapped_column(CIDR, nullable=False)
     gateway: Mapped[str | None] = mapped_column(INET)
+    dns_servers: Mapped[list[str]] = mapped_column(ARRAY(INET), nullable=False, server_default="{}")
     purpose: Mapped[str | None] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created()

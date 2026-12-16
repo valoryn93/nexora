@@ -395,23 +395,26 @@ class ApiClient:
         return status, body
 
     async def _read_chunked(self, reader: asyncio.StreamReader, buffered: bytes) -> bytes:
+        """Liest eine chunked-Antwort in linearer Zeit (Lesezeiger statt Kopien)."""
         buf = bytearray(buffered)
+        pos = 0
         body = bytearray()
 
-        async def fill(n: int) -> None:
-            while len(buf) < n:
-                chunk = await reader.read(65536)
-                if not chunk:
-                    raise DiscoveryError("Unvollständige Antwort (chunked).")
-                buf.extend(chunk)
+        async def more() -> None:
+            chunk = await reader.read(65536)
+            if not chunk:
+                raise DiscoveryError("Unvollständige Antwort (chunked).")
+            buf.extend(chunk)
 
         while True:
-            while b"\r\n" not in buf:
-                await fill(len(buf) + 1)
-                if len(buf) > _MAX_HEADER_BYTES:
+            end = buf.find(b"\r\n", pos)
+            while end == -1:
+                if len(buf) - pos > _MAX_HEADER_BYTES:
                     raise DiscoveryError("Ungültige Antwort (chunked).")
-            line, _, remainder = bytes(buf).partition(b"\r\n")
-            buf = bytearray(remainder)
+                await more()
+                end = buf.find(b"\r\n", pos)
+            line = bytes(buf[pos:end])
+            pos = end + 2
             try:
                 size = int(line.split(b";", 1)[0].strip(), 16)
             except ValueError:
@@ -420,9 +423,13 @@ class ApiClient:
                 return bytes(body)
             if len(body) + size > self._max:
                 raise DiscoveryError("Antwort zu groß.")
-            await fill(size + 2)
-            body.extend(buf[:size])
-            buf = buf[size + 2 :]
+            while len(buf) - pos < size + 2:
+                await more()
+            body.extend(buf[pos : pos + size])
+            pos += size + 2
+            if pos > 1024 * 1024:
+                del buf[:pos]
+                pos = 0
 
 
 def _error_message(body: bytes) -> str:

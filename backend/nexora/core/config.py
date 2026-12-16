@@ -118,6 +118,15 @@ class DiscoverySettings(_Section):
     allow_loopback: bool = False
 
 
+class SshSettings(_Section):
+    connect_timeout_seconds: float = Field(default=15.0, ge=1, le=120)
+    command_timeout_seconds: float = Field(default=120.0, ge=5, le=1800)
+    # Obergrenze je Befehlsausgabe (Paketliste großer Systeme: einige 100 KiB)
+    max_output_bytes: int = Field(default=16 * 1024 * 1024, ge=65536, le=256 * 1024 * 1024)
+    # Vom Installer geschrieben; liefert die Adresse von Nexora für das Setup-Skript
+    install_conf: Path = Path("/etc/nexora/install.conf")
+
+
 class LoggingSettings(_Section):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     format: Literal["json", "text"] = "json"
@@ -137,6 +146,7 @@ class Settings(BaseSettings):
     security: SecuritySettings = SecuritySettings()
     jobs: JobSettings = JobSettings()
     discovery: DiscoverySettings = DiscoverySettings()
+    ssh: SshSettings = SshSettings()
     logging: LoggingSettings = LoggingSettings()
 
     @classmethod

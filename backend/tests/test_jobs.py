@@ -452,7 +452,11 @@ async def test_job_api(app: FastAPI, client: AsyncClient, worker: Worker) -> Non
     assert all(entry["id"] > first_log for entry in tail["logs"])
 
     status = (await client.get("/api/v1/system/status")).json()
-    assert {s["name"] for s in status["schedules"]} == {"wartung.sitzungen", "wartung.jobs"}
+    assert {s["name"] for s in status["schedules"]} == {
+        "wartung.sitzungen",
+        "wartung.jobs",
+        "ssh.alle",
+    }
     summary = (await client.get("/api/v1/system/summary")).json()
     assert summary["networks"] == 0
 

@@ -23,7 +23,7 @@ export function mockApi(routes: Record<string, Handler | MockResponse>) {
       }
       const result = typeof route === "function" ? route(body, init) : route;
       if (result.status === 204) return new Response(null, { status: 204 });
-      return new Response(JSON.stringify(result.body ?? {}), {
+      return new Response(JSON.stringify("body" in result ? result.body : {}), {
         status: result.status,
         headers: { "Content-Type": "application/json" },
       });

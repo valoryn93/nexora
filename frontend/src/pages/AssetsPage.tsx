@@ -62,7 +62,7 @@ export default function AssetsPage() {
         >
           <Field
             label="Suche"
-            placeholder="Name, Hostname, IP oder MAC"
+            hint="Name, Hostname, IP- oder MAC-Adresse"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />

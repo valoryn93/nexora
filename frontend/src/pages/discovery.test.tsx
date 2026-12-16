@@ -173,6 +173,7 @@ describe("Sicherungsstand und Übersicht", () => {
         status: 200,
         body: {
           asset, parent: null, children: [], interfaces: [], addresses: [],
+          network: { primary_address: null, interface: null, network: null, subnet: null, gateway: null, gateway_source: null, dns_servers: [], dns_source: null },
           facts: [{ key: "backup", source: "discovery", collected_at: "2026-12-16T06:00:00Z", value: { count: 2, last_at: "2026-12-16T05:00:00Z", verify: "failed", protected: false, size_bytes: 1610612736, datastore: "main", namespace: null, locations: ["main"], checked_at: "2026-12-16T06:00:00Z" } }],
         },
       },

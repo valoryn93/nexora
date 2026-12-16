@@ -1,0 +1,29 @@
+#!/bin/sh
+# nexora-helper – nur lesende Inventarisierung für Nexora.
+# Installiert als /usr/local/sbin/nexora-helper (root:root, 0755). Das Konto
+# nexora-ro darf genau "nexora-helper inventory" per sudo aufrufen. Der Helper
+# nimmt keine weiteren Argumente an und verändert nichts am System.
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+LC_ALL=C
+export PATH LC_ALL
+
+if [ "$#" -ne 1 ] || [ "$1" != "inventory" ]; then
+  echo "Verwendung: nexora-helper inventory" >&2
+  exit 64
+fi
+
+echo "#nexora-helper 1"
+echo "#section ports"
+ss -H -tulpn 2>/dev/null || true
+echo "#section docker"
+if command -v docker >/dev/null 2>&1; then
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 30 docker ps -a --no-trunc --format '{{json .}}' 2>/dev/null || echo "#error docker"
+  else
+    docker ps -a --no-trunc --format '{{json .}}' 2>/dev/null || echo "#error docker"
+  fi
+else
+  echo "#absent"
+fi
+echo "#end"

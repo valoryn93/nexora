@@ -24,12 +24,14 @@ from nexora.db.models.inventory import (
     RecordSource,
 )
 from nexora.db.models.jobs import Job, JobLog, JobSchedule, JobStatus, WorkerHeartbeat
+from nexora.db.models.ssh import AssetPackage, SshIdentity, SshTarget
 
 __all__ = [
     "AppSetting",
     "Asset",
     "AssetFact",
     "AssetIdentity",
+    "AssetPackage",
     "AssetStatus",
     "AssetType",
     "AuditEvent",
@@ -52,6 +54,8 @@ __all__ = [
     "RunStatus",
     "Secret",
     "SourceKind",
+    "SshIdentity",
+    "SshTarget",
     "TlsMode",
     "User",
     "WorkerHeartbeat",

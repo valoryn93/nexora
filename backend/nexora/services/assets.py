@@ -24,6 +24,7 @@ from nexora.db.models import (
     IdentityKind,
     Interface,
     IpAddress,
+    Network,
     RecordSource,
     User,
 )
@@ -162,7 +163,71 @@ async def asset_details(db: AsyncSession, asset: Asset) -> dict[str, Any]:
         "facts": facts,
         "children": children,
         "parent": parent,
+        "network": await network_summary(db, interfaces, addresses, facts),
     }
+
+
+def _ip_list(value: Any) -> list[str]:
+    items = value if isinstance(value, list) else [value] if isinstance(value, str) else []
+    result = []
+    for item in items:
+        try:
+            result.append(str(ipaddress.ip_address(str(item))))
+        except ValueError:
+            continue
+    return list(dict.fromkeys(result))
+
+
+async def network_summary(
+    db: AsyncSession,
+    interfaces: list[Interface],
+    addresses: list[IpAddress],
+    facts: list[AssetFact],
+) -> dict[str, Any]:
+    """Primäre Adresse mit Subnetz, Gateway und DNS.
+
+    Vorrang: vom System erfasst (SSH) → aus der Proxmox-Konfiguration → aus dem Netz.
+    """
+    primary = next((a for a in addresses if a.is_primary), None)
+    values = {f.key: f.value for f in facts}
+    network = await db.get(Network, primary.network_id) if primary and primary.network_id else None
+    result: dict[str, Any] = {
+        "primary_address": None,
+        "interface": None,
+        "network": None,
+        "subnet": None,
+        "gateway": None,
+        "gateway_source": None,
+        "dns_servers": [],
+        "dns_source": None,
+    }
+    if primary is not None:
+        iface = ipaddress.ip_interface(str(primary.address))
+        result["primary_address"] = str(iface)
+        result["interface"] = next(
+            (i.name for i in interfaces if i.id == primary.interface_id), None
+        )
+        result["subnet"] = str(network.cidr) if network is not None else str(iface.network)
+        if network is not None:
+            result["network"] = {"id": network.id, "name": network.name, "cidr": str(network.cidr)}
+    for key, source in (("network.gateway", "system"), ("pve.gateway", "pve")):
+        found = _ip_list(values.get(key))
+        if found:
+            result["gateway"], result["gateway_source"] = found[0], source
+            break
+    else:
+        if network is not None and network.gateway is not None:
+            result["gateway"], result["gateway_source"] = str(network.gateway), "network"
+    for key, source in (("network.dns", "system"), ("pve.nameserver", "pve")):
+        found = _ip_list(values.get(key))
+        if found:
+            result["dns_servers"], result["dns_source"] = found, source
+            break
+    else:
+        if network is not None and network.dns_servers:
+            result["dns_servers"] = [str(d) for d in network.dns_servers]
+            result["dns_source"] = "network"
+    return result
 
 
 async def counts_by_type(db: AsyncSession) -> dict[str, int]:

@@ -6,8 +6,8 @@ import { ASSET_TYPE_LABEL, formatValue, type Network, type NetworkDetail } from 
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, DetailRow, Field } from "../components/ui";
 
-type NetworkForm = { name: string; vlan_id: string; cidr: string; gateway: string; purpose: string };
-const EMPTY: NetworkForm = { name: "", vlan_id: "", cidr: "", gateway: "", purpose: "" };
+type NetworkForm = { name: string; vlan_id: string; cidr: string; gateway: string; dns: string; purpose: string };
+const EMPTY: NetworkForm = { name: "", vlan_id: "", cidr: "", gateway: "", dns: "", purpose: "" };
 
 function toPayload(f: NetworkForm) {
   return {
@@ -15,6 +15,7 @@ function toPayload(f: NetworkForm) {
     vlan_id: f.vlan_id ? Number(f.vlan_id) : null,
     cidr: f.cidr.trim(),
     gateway: f.gateway.trim() || null,
+    dns_servers: f.dns.split(/[\s,;]+/).map((d) => d.trim()).filter(Boolean),
     purpose: f.purpose.trim() || null,
   };
 }
@@ -26,6 +27,7 @@ function NetworkFields({ form, setForm }: { form: NetworkForm; setForm: (f: Netw
       <Field label="Netz (CIDR)" required placeholder="192.168.10.0/24" value={form.cidr} onChange={(e) => setForm({ ...form, cidr: e.target.value })} />
       <Field label="VLAN-ID" inputMode="numeric" value={form.vlan_id} onChange={(e) => setForm({ ...form, vlan_id: e.target.value })} />
       <Field label="Gateway" placeholder="192.168.10.1" value={form.gateway} onChange={(e) => setForm({ ...form, gateway: e.target.value })} />
+      <Field label="DNS-Server" hint="Mehrere durch Komma getrennt" value={form.dns} onChange={(e) => setForm({ ...form, dns: e.target.value })} />
       <Field label="Zweck" value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })} />
     </>
   );
@@ -138,7 +140,7 @@ export function NetworkDetailPage() {
         actions={
           me?.role === "admin" && !editing ? (
             <div className="flex gap-2">
-              <Button variant="secondary" onClick={() => setEditing({ name: n.name, vlan_id: n.vlan_id?.toString() ?? "", cidr: n.cidr, gateway: n.gateway ?? "", purpose: n.purpose ?? "" })}>
+              <Button variant="secondary" onClick={() => setEditing({ name: n.name, vlan_id: n.vlan_id?.toString() ?? "", cidr: n.cidr, gateway: n.gateway ?? "", dns: n.dns_servers.join(", "), purpose: n.purpose ?? "" })}>
                 Bearbeiten
               </Button>
               <Button variant="danger" onClick={remove}>Löschen</Button>
@@ -159,6 +161,7 @@ export function NetworkDetailPage() {
             <DetailRow label="Netz">{n.cidr}</DetailRow>
             <DetailRow label="VLAN">{formatValue(n.vlan_id)}</DetailRow>
             <DetailRow label="Gateway">{formatValue(n.gateway)}</DetailRow>
+            <DetailRow label="DNS-Server">{formatValue(n.dns_servers)}</DetailRow>
             <DetailRow label="Zweck">{formatValue(n.purpose)}</DetailRow>
             <DetailRow label="Belegung">{usage(n)}</DetailRow>
           </dl>

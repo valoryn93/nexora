@@ -24,6 +24,7 @@ from nexora.api.schemas_inventory import (
     InterfaceIn,
     InterfaceOut,
     InterfaceUpdateIn,
+    NetworkSummaryOut,
 )
 from nexora.db.models import Asset, AssetStatus, AssetType
 from nexora.services import assets
@@ -48,6 +49,7 @@ async def _detail(db: Db, asset: Asset) -> AssetDetailOut:
         interfaces=[InterfaceOut.of(i) for i in details["interfaces"]],
         addresses=addresses,
         facts=[FactOut.of(f) for f in details["facts"]],
+        network=NetworkSummaryOut.model_validate(details["network"]),
     )
 
 

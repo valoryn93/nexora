@@ -1,6 +1,6 @@
 [project]
 name = "nexora"
-version = "0.4.0"
+version = "0.5.0"
 description = "Nexora – selbst gehostete Dokumentations- und Wartungsplattform für das Homelab"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
@@ -17,6 +17,7 @@ dependencies = [
     "cryptography>=50,<51",
     "pyotp>=2.9,<3",
     "segno>=1.6,<2",
+    "asyncssh>=2.21,<3",
 ]
 
 [project.scripts]
@@ -50,7 +51,8 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM", "PTH", "N"]
 ignore = ["RUF001", "RUF002", "RUF003", "N818"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]
+"tests/**" = ["S101", "S105", "S106", "S603", "S607"]
+"tests/fakessh.py" = ["E501"]
 "nexora/migrations/**" = ["N999"]
 
 [tool.mypy]

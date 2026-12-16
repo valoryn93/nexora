@@ -15,6 +15,7 @@ import ChangePasswordPage from "./pages/ChangePasswordPage";
 import DashboardPage from "./pages/DashboardPage";
 import { CandidatesPage, SourceFormPage, SourcesPage } from "./pages/DiscoveryPage";
 import LoginPage from "./pages/LoginPage";
+import SshPage from "./pages/SshPage";
 import UsersPage from "./pages/UsersPage";
 
 export function createQueryClient(): QueryClient {
@@ -92,6 +93,7 @@ export function AppRoutes() {
         <Route path="discovery/freigabe" element={<CandidatesPage />} />
         <Route path="discovery/neu" element={<RequireAdmin><SourceFormPage /></RequireAdmin>} />
         <Route path="discovery/:id/bearbeiten" element={<RequireAdmin><SourceFormPage /></RequireAdmin>} />
+        <Route path="ssh" element={<SshPage />} />
         <Route path="jobs" element={<JobsPage />} />
         <Route path="jobs/:id" element={<JobDetailPage />} />
         <Route

@@ -94,6 +94,7 @@ async def create_network(db: AsyncSession, data: dict[str, Any], actor: User) ->
         vlan_id=data.get("vlan_id"),
         cidr=str(cidr),
         gateway=validate_gateway(data.get("gateway"), cidr),
+        dns_servers=list(dict.fromkeys(data.get("dns_servers") or [])),
         purpose=data.get("purpose"),
         description=data.get("description"),
     )
@@ -111,7 +112,7 @@ async def create_network(db: AsyncSession, data: dict[str, Any], actor: User) ->
         action="created",
         changes={
             k: history.jsonable(getattr(network, k))
-            for k in ("name", "vlan_id", "cidr", "gateway", "purpose")
+            for k in ("name", "vlan_id", "cidr", "gateway", "dns_servers", "purpose")
         },
         actor=actor,
     )
@@ -139,6 +140,11 @@ async def update_network(
     validated_gateway = validate_gateway(gateway, cidr)
     if "gateway" in data or "cidr" in data:
         data["gateway"] = validated_gateway
+    if "dns_servers" in data:
+        data["dns_servers"] = list(dict.fromkeys(data["dns_servers"]))
+        current = [str(d) for d in network.dns_servers or []]
+        if current == data["dns_servers"]:
+            data.pop("dns_servers")
     diff = history.apply_changes(network, data)
     if not diff:
         return network

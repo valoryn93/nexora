@@ -1,0 +1,77 @@
+#!/bin/sh
+# Nexora – Einrichtung des Lesekontos auf diesem System
+#
+# Als root ausführen:   sh nexora-setup.sh
+# Wieder entfernen:     sh nexora-setup.sh --remove
+#
+# Das Skript legt das Konto nexora-ro an (ohne Passwort, nur Anmeldung mit dem
+# Schlüssel von Nexora und nur von __SOURCE__), installiert den nur lesenden
+# nexora-helper und erlaubt per sudo ausschließlich "nexora-helper inventory".
+# Es kann gefahrlos mehrfach ausgeführt werden.
+set -eu
+
+USER_NAME="nexora-ro"
+HOME_DIR="/var/lib/nexora-ro"
+HELPER="/usr/local/sbin/nexora-helper"
+SUDOERS="/etc/sudoers.d/nexora-ro"
+SOURCE='__SOURCE__'
+PUBKEY='__PUBKEY__'
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Bitte als root ausführen." >&2
+  exit 1
+fi
+
+if [ "${1:-}" = "--remove" ]; then
+  rm -f "$SUDOERS" "$HELPER"
+  if id "$USER_NAME" >/dev/null 2>&1; then
+    userdel -r "$USER_NAME" 2>/dev/null || userdel "$USER_NAME"
+  fi
+  echo "Nexora-Zugang entfernt."
+  exit 0
+fi
+
+if [ -r /etc/os-release ] && ! grep -qiE '^(ID|ID_LIKE)=.*debian' /etc/os-release; then
+  echo "Hinweis: Kein Debian-basiertes System erkannt; Paketdaten fehlen dann." >&2
+fi
+
+if ! id "$USER_NAME" >/dev/null 2>&1; then
+  useradd --system --create-home --home-dir "$HOME_DIR" --shell /bin/sh \
+    --comment "Nexora (nur lesend)" "$USER_NAME"
+fi
+passwd -l "$USER_NAME" >/dev/null 2>&1 || true
+HOME_DIR="$(getent passwd "$USER_NAME" | cut -d: -f6)"
+
+install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$HOME_DIR/.ssh"
+TMP="$(mktemp)"
+printf 'from="%s",restrict %s\n' "$SOURCE" "$PUBKEY" >"$TMP"
+install -o "$USER_NAME" -g "$USER_NAME" -m 0600 "$TMP" "$HOME_DIR/.ssh/authorized_keys"
+rm -f "$TMP"
+
+TMP="$(mktemp)"
+cat >"$TMP" <<'NEXORA_HELPER_EOF'
+__HELPER__
+NEXORA_HELPER_EOF
+install -o root -g root -m 0755 "$TMP" "$HELPER"
+rm -f "$TMP"
+
+if command -v sudo >/dev/null 2>&1 && [ -d /etc/sudoers.d ]; then
+  TMP="$(mktemp)"
+  printf '%s ALL=(root) NOPASSWD: %s inventory\n' "$USER_NAME" "$HELPER" >"$TMP"
+  if visudo -cf "$TMP" >/dev/null; then
+    install -o root -g root -m 0440 "$TMP" "$SUDOERS"
+  else
+    echo "Fehler: sudo-Regel ungültig, nicht installiert." >&2
+  fi
+  rm -f "$TMP"
+else
+  echo "Hinweis: sudo ist nicht installiert. Ports mit Prozessen und Docker-Container" >&2
+  echo "werden nicht erfasst. Zum Nachrüsten: apt-get install sudo und Skript erneut ausführen." >&2
+fi
+
+echo "Nexora-Zugang eingerichtet (Konto $USER_NAME, nur von $SOURCE)."
+echo "Hostkey-Fingerabdrücke dieses Systems zum Vergleich in Nexora:"
+for KEY in /etc/ssh/ssh_host_ed25519_key.pub /etc/ssh/ssh_host_ecdsa_key.pub /etc/ssh/ssh_host_rsa_key.pub; do
+  [ -r "$KEY" ] && ssh-keygen -lf "$KEY"
+done
+exit 0

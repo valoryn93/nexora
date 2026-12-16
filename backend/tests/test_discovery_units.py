@@ -370,3 +370,15 @@ async def test_pbs_collector_partial(server: FakeServer) -> None:
 
     result = await pbs.PbsCollector(_client(server, auth=pbs_auth()), log).collect()
     assert result.complete is False and result.backups == {}
+
+
+async def test_many_small_chunks_are_fast(server: FakeServer) -> None:
+    """Regression: viele kleine Chunks dürfen nicht quadratisch langsam werden."""
+    import time
+
+    server.routes["/api2/json/nodes"] = ["x" * 50] * 4000  # ca. 200 KiB in 7-Byte-Chunks
+    server.chunked = True
+    started = time.monotonic()
+    data = await _client(server, max_response_bytes=1024 * 1024).get("/api2/json/nodes")
+    assert len(data) == 4000
+    assert time.monotonic() - started < 2.0

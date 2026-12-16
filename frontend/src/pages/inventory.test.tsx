@@ -25,6 +25,10 @@ const detail = {
   interfaces: [{ id: "i1", name: "vmbr0", mac: "bc:24:11:00:00:01", mtu: 1500, vlan_ids: [10], bridge: null, description: null, source: "manual" }],
   addresses: [{ id: "ip1", interface_id: "i1", address: "192.168.10.2/24", network_id: null, is_primary: true, source: "manual", conflicts: ["anderes"] }],
   facts: [{ key: "os.version", value: "13", source: "manual", collected_at: "2026-12-16T06:00:00Z" }],
+  network: {
+    primary_address: "192.168.10.2/24", interface: "vmbr0", network: null, subnet: "192.168.10.0/24",
+    gateway: "192.168.10.1", gateway_source: "pve", dns_servers: [], dns_source: null,
+  },
 };
 
 describe("Assets", () => {

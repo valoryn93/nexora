@@ -31,3 +31,9 @@ format = "json"
 # Zeitlimit je Anfrage an Proxmox VE / PBS (Sekunden) und Höchstgröße einer Antwort
 request_timeout_seconds = 20
 max_response_bytes = 16777216
+
+[ssh]
+# Zeitlimits für Anmeldung und je Befehl (Sekunden), Obergrenze je Befehlsausgabe
+connect_timeout_seconds = 15
+command_timeout_seconds = 120
+max_output_bytes = 16777216

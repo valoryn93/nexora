@@ -14,11 +14,15 @@ import {
 import { formatBytes, isBackup } from "../api/discovery";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, DetailRow, Field, formatDateTime } from "../components/ui";
+import { NetworkCard, SshCard, SystemTab } from "./AssetSystem";
 import { statusTone } from "./AssetsPage";
 
-type Tab = "overview" | "network" | "facts" | "history";
+const SSH_TYPES = ["pve_node", "pbs", "lxc", "vm", "server", "nas", "other"];
+
+type Tab = "overview" | "system" | "network" | "facts" | "history";
 const TABS: [Tab, string][] = [
   ["overview", "Übersicht"],
+  ["system", "System"],
   ["network", "Schnittstellen"],
   ["facts", "Eigenschaften"],
   ["history", "Historie"],
@@ -100,6 +104,7 @@ function Overview({ detail }: { detail: AssetDetail }) {
         </div>
       )}
     </Card>
+    <NetworkCard detail={detail} />
     <BackupCard detail={detail} />
     </>
   );
@@ -167,7 +172,7 @@ function InterfaceBlock({ detail, iface, admin, refresh }: { detail: AssetDetail
       {error && <div className="mt-2"><Alert>{error}</Alert></div>}
       {admin && (
         <form onSubmit={add} className="mt-2 flex flex-wrap items-end gap-2" aria-label={`Adresse für ${iface.name} hinzufügen`}>
-          <Field label={`IP-Adresse für ${iface.name}`} placeholder="192.168.10.20/24" value={address} onChange={(e) => setAddress(e.target.value)} required />
+          <Field label={`IP-Adresse für ${iface.name}`} hint="Mit Präfixlänge" value={address} onChange={(e) => setAddress(e.target.value)} required />
           <Button type="submit" variant="secondary" disabled={busy}>Hinzufügen</Button>
         </form>
       )}
@@ -204,11 +209,11 @@ function NetworkTab({ detail, admin, refresh }: { detail: AssetDetail; admin: bo
       </ul>
       {admin && (
         <form onSubmit={create} className="mt-6 grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-3 dark:border-slate-800" aria-label="Schnittstelle anlegen">
-          <Field label="Name" placeholder="eth0" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          <Field label="MAC" placeholder="bc:24:11:aa:bb:cc" value={form.mac} onChange={(e) => setForm({ ...form, mac: e.target.value })} />
-          <Field label="Bridge" placeholder="vmbr0" value={form.bridge} onChange={(e) => setForm({ ...form, bridge: e.target.value })} />
+          <Field label="Name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <Field label="MAC" value={form.mac} onChange={(e) => setForm({ ...form, mac: e.target.value })} />
+          <Field label="Bridge" value={form.bridge} onChange={(e) => setForm({ ...form, bridge: e.target.value })} />
           <Field label="MTU" inputMode="numeric" value={form.mtu} onChange={(e) => setForm({ ...form, mtu: e.target.value })} />
-          <Field label="VLANs" placeholder="10, 20" value={form.vlan_ids} onChange={(e) => setForm({ ...form, vlan_ids: e.target.value })} />
+          <Field label="VLANs" hint="Mehrere durch Komma getrennt" value={form.vlan_ids} onChange={(e) => setForm({ ...form, vlan_ids: e.target.value })} />
           <div className="flex items-end">
             <Button type="submit" disabled={busy}>Schnittstelle anlegen</Button>
           </div>
@@ -263,8 +268,8 @@ function FactsTab({ detail, admin, refresh }: { detail: AssetDetail; admin: bool
       </dl>
       {admin && (
         <form onSubmit={save} className="mt-4 grid gap-3 sm:grid-cols-3 sm:items-end" aria-label="Eigenschaft setzen">
-          <Field label="Schlüssel" placeholder="os.version" pattern="[a-z][a-z0-9_.]{0,63}" required value={key} onChange={(e) => setKey(e.target.value)} hint="Kleinbuchstaben, Ziffern, Punkt, Unterstrich" />
-          <Field label="Wert" placeholder="13 oder JSON" required value={value} onChange={(e) => setValue(e.target.value)} />
+          <Field label="Schlüssel" pattern="[a-z][a-z0-9_.]{0,63}" required value={key} onChange={(e) => setKey(e.target.value)} hint="Kleinbuchstaben, Ziffern, Punkt, Unterstrich" />
+          <Field label="Wert" hint="Text, Zahl oder JSON" required value={value} onChange={(e) => setValue(e.target.value)} />
           <Button type="submit" disabled={busy}>Speichern</Button>
           {error && <div className="sm:col-span-3"><Alert>{error}</Alert></div>}
         </form>
@@ -374,6 +379,12 @@ export default function AssetDetailPage() {
         ))}
       </div>
       {tab === "overview" && <Overview detail={detail.data} />}
+      {tab === "system" && (
+        <>
+          <SystemTab detail={detail.data} />
+          {SSH_TYPES.includes(a.asset_type) && <SshCard assetId={a.id} admin={admin} />}
+        </>
+      )}
       {tab === "network" && <NetworkTab detail={detail.data} admin={admin} refresh={refresh} />}
       {tab === "facts" && <FactsTab detail={detail.data} admin={admin} refresh={refresh} />}
       {tab === "history" && <HistoryTab assetId={a.id} />}
