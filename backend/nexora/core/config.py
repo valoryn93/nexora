@@ -133,6 +133,12 @@ class SnmpSettings(_Section):
     retries: int = Field(default=1, ge=0, le=5)
 
 
+class ScanSettings(_Section):
+    # Wartezeit je Port und gleichzeitige Verbindungsversuche beim Netzwerkscan
+    port_timeout_seconds: float = Field(default=0.8, ge=0.1, le=10)
+    concurrency: int = Field(default=256, ge=1, le=1024)
+
+
 class LoggingSettings(_Section):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     format: Literal["json", "text"] = "json"
@@ -154,6 +160,7 @@ class Settings(BaseSettings):
     discovery: DiscoverySettings = DiscoverySettings()
     ssh: SshSettings = SshSettings()
     snmp: SnmpSettings = SnmpSettings()
+    scan: ScanSettings = ScanSettings()
     logging: LoggingSettings = LoggingSettings()
 
     @classmethod

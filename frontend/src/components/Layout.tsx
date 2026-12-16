@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { ROLE_LABEL } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type Theme } from "../theme";
@@ -45,10 +45,70 @@ function navClass({ isActive }: { isActive: boolean }) {
   }`;
 }
 
+function subClass({ isActive }: { isActive: boolean }) {
+  return `whitespace-nowrap border-b-2 px-3 py-2 text-sm ${
+    isActive
+      ? "border-sky-600 font-medium text-sky-800 dark:text-sky-300"
+      : "border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+  }`;
+}
+
+type Item = { to: string; label: string; end?: boolean; admin?: boolean };
+type Section = { label: string; to: string; match: string[]; items: Item[] };
+
+/** Menü in vier Bereichen; die Unterpunkte erscheinen als zweite Zeile. */
+export const SECTIONS: Section[] = [
+  { label: "Übersicht", to: "/", match: ["/"], items: [] },
+  {
+    label: "Inventar",
+    to: "/assets",
+    match: ["/assets", "/netze", "/topologie", "/dienste", "/zugaenge"],
+    items: [
+      { to: "/assets", label: "Assets" },
+      { to: "/netze", label: "Netze" },
+      { to: "/topologie", label: "Topologie" },
+      { to: "/dienste", label: "Dienste" },
+      { to: "/zugaenge", label: "Zugänge" },
+    ],
+  },
+  {
+    label: "Discovery",
+    to: "/discovery",
+    match: ["/discovery", "/clients", "/scan", "/ssh", "/snmp"],
+    items: [
+      { to: "/discovery", label: "Quellen", end: true },
+      { to: "/discovery/freigabe", label: "Freigabe" },
+      { to: "/clients", label: "Clients" },
+      { to: "/scan", label: "Scan" },
+      { to: "/ssh", label: "SSH" },
+      { to: "/snmp", label: "SNMP" },
+    ],
+  },
+  {
+    label: "Verwaltung",
+    to: "/berichte",
+    match: ["/berichte", "/jobs", "/benutzer", "/audit"],
+    items: [
+      { to: "/berichte", label: "Berichte" },
+      { to: "/jobs", label: "Jobs" },
+      { to: "/benutzer", label: "Benutzer", admin: true },
+      { to: "/audit", label: "Audit-Log", admin: true },
+    ],
+  },
+];
+
+export function sectionFor(pathname: string): Section {
+  const matches = SECTIONS.filter((s) =>
+    s.match.some((m) => (m === "/" ? pathname === "/" : pathname === m || pathname.startsWith(`${m}/`))),
+  );
+  return matches[matches.length - 1] ?? (SECTIONS[0] as Section);
+}
+
 export default function Layout() {
   const { me, logout } = useAuth();
   const navigate = useNavigate();
   const isAdmin = me?.role === "admin";
+  const current = sectionFor(useLocation().pathname);
 
   return (
     <div className="mx-auto flex min-h-screen max-w-5xl flex-col px-4 pb-10">
@@ -60,6 +120,9 @@ export default function Layout() {
               {me.display_name} · {ROLE_LABEL[me.role]}
             </span>
           )}
+          <NavLink to="/konto" className={navClass}>
+            Mein Konto
+          </NavLink>
           <ThemeToggle />
           <button
             type="button"
@@ -73,45 +136,30 @@ export default function Layout() {
           </button>
         </div>
       </header>
-      <nav aria-label="Hauptnavigation" className="-mx-1 mb-6 flex gap-1 overflow-x-auto pb-1">
-        <NavLink to="/" end className={navClass}>
-          Übersicht
-        </NavLink>
-        <NavLink to="/assets" className={navClass}>
-          Assets
-        </NavLink>
-        <NavLink to="/netze" className={navClass}>
-          Netze
-        </NavLink>
-        <NavLink to="/discovery" className={navClass}>
-          Discovery
-        </NavLink>
-        <NavLink to="/ssh" className={navClass}>
-          SSH
-        </NavLink>
-        <NavLink to="/snmp" className={navClass}>
-          SNMP
-        </NavLink>
-        <NavLink to="/clients" className={navClass}>
-          Clients
-        </NavLink>
-        <NavLink to="/jobs" className={navClass}>
-          Jobs
-        </NavLink>
-        {isAdmin && (
-          <>
-            <NavLink to="/benutzer" className={navClass}>
-              Benutzer
-            </NavLink>
-            <NavLink to="/audit" className={navClass}>
-              Audit-Log
-            </NavLink>
-          </>
-        )}
-        <NavLink to="/konto" className={navClass}>
-          Mein Konto
-        </NavLink>
+      <nav aria-label="Hauptnavigation" className="-mx-1 flex gap-1 overflow-x-auto pb-1">
+        {SECTIONS.map((section) => (
+          <NavLink
+            key={section.label}
+            to={section.to}
+            end={section.to === "/"}
+            className={() => navClass({ isActive: current.label === section.label })}
+          >
+            {section.label}
+          </NavLink>
+        ))}
       </nav>
+      {current.items.length > 0 && (
+        <nav aria-label={`${current.label}: Unterpunkte`} className="-mx-1 mb-6 flex gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-800">
+          {current.items
+            .filter((item) => !item.admin || isAdmin)
+            .map((item) => (
+              <NavLink key={item.to} to={item.to} end={item.end ?? false} className={subClass}>
+                {item.label}
+              </NavLink>
+            ))}
+        </nav>
+      )}
+      {current.items.length === 0 && <div className="mb-6" />}
       <main className="flex flex-col gap-6">
         <Outlet />
       </main>

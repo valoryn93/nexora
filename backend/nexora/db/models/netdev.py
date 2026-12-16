@@ -17,7 +17,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import INET, MACADDR, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, INET, MACADDR, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from nexora.db.base import Base
@@ -137,15 +137,21 @@ class NetworkClient(Base):
     __table_args__ = (
         UniqueConstraint("mac", name="uq_network_client_mac"),
         Index("ix_network_client_last_seen", "last_seen_at"),
+        Index("ix_network_client_address", "address"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
-    mac: Mapped[str] = mapped_column(MACADDR, nullable=False)
+    # Bei Scan-Treffern außerhalb des eigenen Netzsegments ist die MAC unbekannt
+    mac: Mapped[str | None] = mapped_column(MACADDR)
     address: Mapped[str | None] = mapped_column(INET)
     hostname: Mapped[str | None] = mapped_column(String(253))
     vendor: Mapped[str | None] = mapped_column(String(200))
     interface: Mapped[str | None] = mapped_column(String(100))
-    # dhcp-static, dhcp-dynamic, arp
+    # Offene TCP-Ports aus dem Netzwerkscan
+    open_ports: Mapped[list[int]] = mapped_column(
+        ARRAY(Integer), nullable=False, server_default="{}"
+    )
+    # dhcp-static, dhcp-dynamic, arp, scan
     seen_via: Mapped[str] = mapped_column(String(20), nullable=False)
     source_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("discovery_source.id", ondelete="SET NULL")

@@ -17,7 +17,9 @@ import { CandidatesPage, SourceFormPage, SourcesPage } from "./pages/DiscoveryPa
 import LoginPage from "./pages/LoginPage";
 import ClientsPage from "./pages/ClientsPage";
 import SnmpPage from "./pages/SnmpPage";
+import ScanPage from "./pages/ScanPage";
 import SshPage from "./pages/SshPage";
+import TopologyPage from "./pages/TopologyPage";
 import UsersPage from "./pages/UsersPage";
 
 export function createQueryClient(): QueryClient {
@@ -98,6 +100,8 @@ export function AppRoutes() {
         <Route path="ssh" element={<SshPage />} />
         <Route path="snmp" element={<SnmpPage />} />
         <Route path="clients" element={<ClientsPage />} />
+        <Route path="scan" element={<ScanPage />} />
+        <Route path="topologie" element={<TopologyPage />} />
         <Route path="jobs" element={<JobsPage />} />
         <Route path="jobs/:id" element={<JobDetailPage />} />
         <Route

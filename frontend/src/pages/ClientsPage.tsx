@@ -123,20 +123,22 @@ export default function ClientsPage() {
           <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
             <div className="flex items-center gap-3">
               {selectable && (
-                <input type="checkbox" className="h-5 w-5" aria-label={`${c.hostname ?? c.mac} auswählen`} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
+                <input type="checkbox" className="h-5 w-5" aria-label={`${c.hostname ?? c.mac ?? c.address} auswählen`} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
               )}
               <div>
                 <p className="font-medium">
                   {c.asset_id ? (
-                    <Link to={`/assets/${c.asset_id}`} className="text-sky-700 underline dark:text-sky-400">{c.hostname ?? c.mac}</Link>
+                    <Link to={`/assets/${c.asset_id}`} className="text-sky-700 underline dark:text-sky-400">{c.hostname ?? c.mac ?? c.address}</Link>
                   ) : (
-                    c.hostname ?? <span className="font-mono">{c.mac}</span>
+                    c.hostname ?? <span className="font-mono">{c.mac ?? c.address}</span>
                   )}
                 </p>
                 <p className="text-sm text-slate-600 dark:text-slate-400">
-                  <span className="font-mono">{c.address ?? "–"}</span> · <span className="font-mono">{c.mac}</span>
+                  <span className="font-mono">{c.address ?? "–"}</span>
+                  {c.mac && <> · <span className="font-mono">{c.mac}</span></>}
                   {c.vendor && ` · ${c.vendor}`}
                   {c.interface && ` · ${c.interface}`}
+                  {c.open_ports.length > 0 && ` · Ports ${c.open_ports.join(", ")}`}
                 </p>
               </div>
             </div>

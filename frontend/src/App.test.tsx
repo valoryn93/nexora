@@ -39,6 +39,8 @@ describe("Anmeldung", () => {
 
     expect(await screen.findByText("Betriebsbereit")).toBeInTheDocument();
     // Read-only sieht keine Verwaltungsbereiche.
+    await user.click(screen.getByRole("link", { name: "Verwaltung" }));
+    expect(await screen.findByRole("link", { name: "Jobs" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Benutzer" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Mein Konto" })).toBeInTheDocument();
     const loginCall = calls.find((c) => c.path === "/auth/login");
@@ -86,6 +88,7 @@ describe("Anmeldung", () => {
 
     await user.type(screen.getByLabelText("Code aus der Authenticator-App"), "123456");
     await user.click(screen.getByRole("button", { name: "Bestätigen" }));
+    await user.click(await screen.findByRole("link", { name: "Verwaltung" }));
     expect(await screen.findByRole("link", { name: "Benutzer" })).toBeInTheDocument();
     expect(codeOk).toBe(true);
   });

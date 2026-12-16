@@ -19,12 +19,13 @@ router = APIRouter(prefix="/network-clients", tags=["network-clients"])
 
 class ClientOut(BaseModel):
     id: uuid.UUID
-    mac: str
+    mac: str | None
     address: str | None
     hostname: str | None
     vendor: str | None
     interface: str | None
     seen_via: str
+    open_ports: list[int]
     asset_id: uuid.UUID | None
     ignored: bool
     first_seen_at: datetime
@@ -34,12 +35,13 @@ class ClientOut(BaseModel):
     def of(cls, c: NetworkClient) -> ClientOut:
         return cls(
             id=c.id,
-            mac=str(c.mac),
+            mac=str(c.mac) if c.mac else None,
             address=str(c.address).split("/")[0] if c.address is not None else None,
             hostname=c.hostname,
             vendor=c.vendor,
             interface=c.interface,
             seen_via=c.seen_via,
+            open_ports=list(c.open_ports or []),
             asset_id=c.asset_id,
             ignored=c.ignored,
             first_seen_at=c.first_seen_at,

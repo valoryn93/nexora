@@ -45,7 +45,11 @@ async def list_clients(
 def _asset_name(client: NetworkClient) -> str:
     if client.hostname:
         return client.hostname.split(".")[0][:100]
-    suffix = str(client.mac).replace(":", "")[-6:]
+    suffix = (
+        str(client.mac).replace(":", "")[-6:]
+        if client.mac
+        else str(client.address).split("/")[0].split(".")[-1]
+    )
     vendor = re.sub(r"[^A-Za-z0-9 ._-]", "", client.vendor or "").strip()[:60]
     return f"{vendor or 'Gerät'} {suffix}"[:100]
 
@@ -79,7 +83,10 @@ async def accept(
                     data["hostname"] = client.hostname
                 asset = await assets.create_asset(db, data, actor)
                 interface = await assets.create_interface(
-                    db, asset, {"name": "lan", "mac": str(client.mac)}, actor
+                    db,
+                    asset,
+                    {"name": "lan", "mac": str(client.mac) if client.mac else None},
+                    actor,
                 )
                 if client.address is not None:
                     network = ipaddress.ip_address(str(client.address))

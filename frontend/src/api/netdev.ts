@@ -55,12 +55,13 @@ export type Link = {
 
 export type NetworkClient = {
   id: string;
-  mac: string;
+  mac: string | null;
   address: string | null;
   hostname: string | null;
   vendor: string | null;
   interface: string | null;
-  seen_via: "arp" | "dhcp-static" | "dhcp-dynamic";
+  seen_via: "arp" | "dhcp-static" | "dhcp-dynamic" | "scan";
+  open_ports: number[];
   asset_id: string | null;
   ignored: boolean;
   first_seen_at: string;
@@ -71,6 +72,7 @@ export const SEEN_VIA_LABEL: Record<string, string> = {
   arp: "ARP",
   "dhcp-static": "DHCP (fest)",
   "dhcp-dynamic": "DHCP",
+  scan: "Scan",
 };
 
 export const SNMP_STATUS_LABEL = { succeeded: "Erfolgreich", partial: "Unvollständig", failed: "Fehlgeschlagen" } as const;

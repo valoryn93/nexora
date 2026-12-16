@@ -26,15 +26,6 @@ function statusTone(status: RunStatus | null) {
   return ({ succeeded: "good", partial: "warn", failed: "bad" } as const)[status];
 }
 
-function SubNav() {
-  return (
-    <div className="flex flex-wrap gap-2 text-sm">
-      <Link to="/discovery" className="rounded-lg px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Quellen</Link>
-      <Link to="/discovery/freigabe" className="rounded-lg px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">Freigabeliste</Link>
-    </div>
-  );
-}
-
 // ------------------------------------------------------------------ Quellen
 
 export function SourcesPage() {
@@ -81,7 +72,6 @@ export function SourcesPage() {
           </Link>
         )}
       </div>
-      <SubNav />
       {error && <Alert>{error}</Alert>}
       {sources.error && <Alert>{errorMessage(sources.error)}</Alert>}
       {sources.data?.length === 0 && (
@@ -527,7 +517,6 @@ export function CandidatesPage() {
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">Freigabeliste</h1>
-      <SubNav />
       <Select label="Anzeigen" value={view} onChange={(e) => { setView(e.target.value as "pending" | "ignored"); setSelected(new Set()); }}>
         <option value="pending">Neue Funde</option>
         <option value="ignored">Ignorierte Funde</option>

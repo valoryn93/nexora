@@ -22,6 +22,7 @@ from nexora.api.routes import (
     snmp,
     ssh,
     system,
+    topology,
     users,
 )
 from nexora.core.config import Settings
@@ -90,6 +91,7 @@ def create_app(settings: Settings) -> FastAPI:
         ssh,
         clients,
         snmp,
+        topology,
     ):
         app.include_router(module.router, prefix=API_PREFIX)
 

@@ -209,4 +209,4 @@ def test_cli_create_admin_and_reset(
     capsys.readouterr()
 
     assert main(["status"]) == EXIT_OK
-    assert json.loads(capsys.readouterr().out)["database_revision"] == "0007_snmp_v1"
+    assert json.loads(capsys.readouterr().out)["database_revision"] == "0008_topology_scan"

@@ -26,6 +26,7 @@ from nexora.db.models.inventory import (
 from nexora.db.models.jobs import Job, JobLog, JobSchedule, JobStatus, WorkerHeartbeat
 from nexora.db.models.netdev import InterfaceLink, NetworkClient, SnmpProfile, SnmpTarget
 from nexora.db.models.ssh import AssetPackage, SshIdentity, SshTarget
+from nexora.db.models.topology import TopologyEdge
 
 __all__ = [
     "AppSetting",
@@ -62,6 +63,7 @@ __all__ = [
     "SshIdentity",
     "SshTarget",
     "TlsMode",
+    "TopologyEdge",
     "User",
     "WorkerHeartbeat",
 ]

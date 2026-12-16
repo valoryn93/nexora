@@ -114,7 +114,7 @@ describe("SNMP-Seite", () => {
 describe("Netzwerk-Clients", () => {
   const client = (id: string, hostname: string | null, extra: Record<string, unknown> = {}) => ({
     id, mac: `aa:bb:cc:00:00:0${id.slice(-1)}`, address: "192.168.20.5", hostname, vendor: "Apple, Inc.", interface: "IoT",
-    seen_via: "dhcp-dynamic", asset_id: null, ignored: false, first_seen_at: "2026-12-16T06:00:00Z", last_seen_at: "2026-12-16T07:00:00Z", ...extra,
+    seen_via: "dhcp-dynamic", open_ports: [], asset_id: null, ignored: false, first_seen_at: "2026-12-16T06:00:00Z", last_seen_at: "2026-12-16T07:00:00Z", ...extra,
   });
 
   it("übernimmt ausgewählte Geräte mit Typ und ignoriert andere", async () => {
