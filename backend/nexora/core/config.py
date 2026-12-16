@@ -139,6 +139,13 @@ class ScanSettings(_Section):
     concurrency: int = Field(default=256, ge=1, le=1024)
 
 
+class ReportSettings(_Section):
+    # Ablage der PDF-Berichte (muss für den Worker beschreibbar sein)
+    directory: Path = Path("/var/lib/nexora/reports")
+    # Berichte älter als diese Anzahl Tage werden gelöscht (0 = nie)
+    retention_days: int = Field(default=90, ge=0, le=3650)
+
+
 class LoggingSettings(_Section):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     format: Literal["json", "text"] = "json"
@@ -161,6 +168,7 @@ class Settings(BaseSettings):
     ssh: SshSettings = SshSettings()
     snmp: SnmpSettings = SnmpSettings()
     scan: ScanSettings = ScanSettings()
+    reports: ReportSettings = ReportSettings()
     logging: LoggingSettings = LoggingSettings()
 
     @classmethod

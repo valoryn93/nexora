@@ -52,6 +52,12 @@ log "Dateien zusammenstellen"
 install -m 0755 "${ROOT}/deploy/install.sh" "${STAGE}/install.sh"
 mkdir -p "${STAGE}/deploy"
 cp -a "${ROOT}/deploy/systemd" "${ROOT}/deploy/caddy" "${ROOT}/deploy/config" "${STAGE}/deploy/"
+install -m 0755 "${ROOT}/deploy/backup.sh" "${ROOT}/deploy/restore.sh" "${STAGE}/deploy/"
+install -m 0755 "${ROOT}/deploy/update.sh" "${STAGE}/update.sh"
+if [[ -f "${ROOT}/docs/Nexora-Dokumentation.pdf" ]]; then
+  mkdir -p "${STAGE}/docs"
+  cp "${ROOT}/docs/Nexora-Dokumentation.pdf" "${STAGE}/docs/"
+fi
 cp "${ROOT}/README.md" "${ROOT}/CHANGELOG.md" "${STAGE}/"
 printf '%s\n' "$VERSION" >"${STAGE}/VERSION"
 

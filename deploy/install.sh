@@ -35,7 +35,7 @@ readonly PUBLIC_CA="${CONFIG_DIR}/ca-root.crt"
 readonly INSTALL_CONF="${NEXORA_INSTALL_ROOT:-}${CONFIG_DIR}/install.conf"
 readonly MANAGED_MARKER="# Verwaltet von Nexora"
 readonly MIN_FREE_MB=1024
-readonly APT_PACKAGES=(postgresql python3 python3-venv caddy curl ca-certificates)
+readonly APT_PACKAGES=(postgresql python3 python3-venv caddy curl ca-certificates fonts-dejavu-core)
 
 HOSTNAME_ARG=""
 ADDRESS_ARG=""
@@ -387,7 +387,11 @@ create_user_and_dirs() {
   usermod -a -G "$SECRETS_GROUP" "$WORKER_USER"
   install -d -o root -g root -m 0755 "$PREFIX" "${PREFIX}/releases" "$CONFIG_DIR"
   install -d -o root -g "$SECRETS_GROUP" -m 0750 "$SECRETS_DIR"
-  install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 "$DATA_DIR"
+  # 0711: der Worker darf hindurch (zu den Berichten), aber nichts auflisten
+  install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0711 "$DATA_DIR"
+  # Berichte: der Worker schreibt, die API (Gruppe) liest und liefert aus
+  install -d -o "$WORKER_USER" -g "$SERVICE_USER" -m 2750 "${DATA_DIR}/reports"
+  install -d -o root -g root -m 0700 /var/backups/nexora
 }
 
 create_master_key() {
@@ -416,6 +420,12 @@ install_release() {
   install -d -m 0755 "$TARGET"
   cp -a "${SCRIPT_DIR}/frontend" "${TARGET}/frontend"
   cp -a "${SCRIPT_DIR}/README.md" "${SCRIPT_DIR}/CHANGELOG.md" "${SCRIPT_DIR}/VERSION" "$TARGET/"
+  install -d -m 0755 "${TARGET}/deploy"
+  install -m 0755 "${SCRIPT_DIR}/deploy/backup.sh" "${SCRIPT_DIR}/deploy/restore.sh" "${TARGET}/deploy/"
+  if [[ -f "${SCRIPT_DIR}/docs/Nexora-Dokumentation.pdf" ]]; then
+    install -d -m 0755 "${TARGET}/docs"
+    install -m 0644 "${SCRIPT_DIR}/docs/Nexora-Dokumentation.pdf" "${TARGET}/docs/"
+  fi
 
   python3 -m venv "${TARGET}/venv"
   "${TARGET}/venv/bin/python" -m pip install --quiet --no-index --disable-pip-version-check \
@@ -508,6 +518,9 @@ exec runuser -u ${SERVICE_USER} -- env NEXORA_CONFIG_FILE=${CONFIG_FILE} \\
 WRAPPER
   install -o root -g root -m 0755 "$tmp" "${NEXORA_INSTALL_ROOT:-}/usr/local/sbin/nexora-manage"
   rm -f "$tmp"
+  # Sicherung und Wiederherstellung immer aus der aktiven Version
+  ln -sfn "${PREFIX}/current/deploy/backup.sh" "${NEXORA_INSTALL_ROOT:-}/usr/local/sbin/nexora-backup"
+  ln -sfn "${PREFIX}/current/deploy/restore.sh" "${NEXORA_INSTALL_ROOT:-}/usr/local/sbin/nexora-restore"
 }
 
 activate_release() {
@@ -539,6 +552,11 @@ install_service() {
   local unit
   for unit in "${UNITS[@]}"; do
     install -o root -g root -m 0644 "${SCRIPT_DIR}/deploy/systemd/${unit}" "${UNIT_DIR}/${unit}"
+  done
+  # Tägliche Sicherung: Timer wird installiert, aber nur auf Wunsch aktiviert
+  local extra
+  for extra in nexora-backup.service nexora-backup.timer; do
+    install -o root -g root -m 0644 "${SCRIPT_DIR}/deploy/systemd/${extra}" "${UNIT_DIR}/${extra}"
   done
   systemctl daemon-reload
   for unit in "${UNITS[@]}"; do

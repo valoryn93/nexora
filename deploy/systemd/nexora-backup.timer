@@ -1,0 +1,11 @@
+# Verwaltet von Nexora
+[Unit]
+Description=Tägliche Nexora-Sicherung
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=20m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

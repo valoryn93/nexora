@@ -42,3 +42,13 @@ max_output_bytes = 16777216
 # Zeitlimit je SNMP-Anfrage (Sekunden) und Wiederholungen
 timeout_seconds = 3
 retries = 1
+
+[scan]
+# Netzwerkscan: Wartezeit je Port (Sekunden) und gleichzeitige Verbindungsversuche
+port_timeout_seconds = 0.8
+concurrency = 256
+
+[reports]
+# Ablage der PDF-Berichte und Aufbewahrung in Tagen (0 = unbegrenzt)
+directory = "/var/lib/nexora/reports"
+retention_days = 90

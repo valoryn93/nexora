@@ -101,6 +101,42 @@ def _cmd_status(settings: Settings, _: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_check_secrets(settings: Settings, _: argparse.Namespace) -> int:
+    """Prüft, ob der Master-Schlüssel alle gespeicherten Geheimnisse entschlüsselt
+    (z. B. nach einer Wiederherstellung)."""
+    from sqlalchemy import select
+
+    from nexora.db.models import Secret
+    from nexora.jobs.discovery import secret_store
+
+    try:
+        store = secret_store(settings)
+    except Exception as exc:
+        raise CliError(f"Master-Schlüssel nicht lesbar: {exc}") from None
+
+    async def _check(db: AsyncSession) -> tuple[int, int]:
+        ok = failed = 0
+        for secret in (await db.execute(select(Secret))).scalars():
+            try:
+                await store.read(db, secret.id, secret.purpose)
+            except Exception:
+                failed += 1
+            else:
+                ok += 1
+        return ok, failed
+
+    ok, failed = _with_db(settings, _check)
+    if failed:
+        print(
+            f"{failed} von {ok + failed} Geheimnissen lassen sich nicht entschlüsseln – "
+            "der Master-Schlüssel passt nicht zur Datenbank.",
+            file=sys.stderr,
+        )
+        return EXIT_ERROR
+    print(f"Master-Schlüssel passt: {ok} Geheimnis(se) lesbar.")
+    return EXIT_OK
+
+
 def _cmd_create_admin(settings: Settings, args: argparse.Namespace) -> int:
     from sqlalchemy import func, select
 
@@ -288,6 +324,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, Handler]]:
     add("migrate", _cmd_migrate, "Datenbankmigrationen ausführen")
     add("check-config", _cmd_check_config, "Konfiguration prüfen und ausgeben")
     add("status", _cmd_status, "Version, Datenbankrevision und Installations-ID")
+    add("check-secrets", _cmd_check_secrets, "Prüfen, ob der Master-Schlüssel zur Datenbank passt")
 
     p = add("create-admin", _cmd_create_admin, "Administrator mit Startpasswort anlegen")
     p.add_argument("--username", default="admin")

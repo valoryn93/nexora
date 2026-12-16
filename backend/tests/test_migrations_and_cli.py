@@ -25,7 +25,7 @@ def _fetch(dsn: str, sql: str) -> list[asyncpg.Record]:
     return asyncio.run(_run())
 
 
-HEAD = "0009_docs_ha"
+HEAD = "0010_reports"
 
 
 def test_upgrade_downgrade_upgrade(fresh_db: str) -> None:
@@ -171,3 +171,47 @@ def test_cli_migrate_unreachable_db_fails_cleanly(
     captured = capsys.readouterr()
     assert "geheim" not in captured.err
     assert "geheim" not in captured.out
+
+
+def test_cli_check_secrets(
+    fresh_db: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from nexora.db.session import create_engine
+    from nexora.jobs.discovery import secret_store
+    from nexora.security.secretbox import generate_master_key
+
+    settings = make_settings(fresh_db)
+    migrate.upgrade(settings)
+
+    async def _store_secret() -> None:
+        engine = create_engine(settings.database)
+        try:
+            async with async_sessionmaker(engine)() as db:
+                await secret_store(settings).create(db, "test", "geheim")
+                await db.commit()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_store_secret())
+    cfg = _write_config(tmp_path, fresh_db)
+    good = (
+        cfg.read_text() + f'[security]\nmaster_key_file = "{settings.security.master_key_file}"\n'
+    )
+    cfg.write_text(good, encoding="utf-8")
+    monkeypatch.setenv("NEXORA_CONFIG_FILE", str(cfg))
+    assert main(["check-secrets"]) == EXIT_OK
+    assert "1 Geheimnis(se) lesbar" in capsys.readouterr().out
+
+    other = tmp_path / "anderer.key"
+    other.write_text(generate_master_key(), encoding="ascii")
+    other.chmod(0o400)
+    cfg.write_text(
+        good.replace(str(settings.security.master_key_file), str(other)), encoding="utf-8"
+    )
+    assert main(["check-secrets"]) == EXIT_ERROR
+    assert "passt nicht" in capsys.readouterr().err

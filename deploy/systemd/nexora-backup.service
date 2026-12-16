@@ -1,0 +1,14 @@
+# Verwaltet von Nexora – tägliche Sicherung (aktivieren: systemctl enable --now nexora-backup.timer)
+[Unit]
+Description=Nexora-Sicherung (Datenbank und Konfiguration)
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/nexora/current/deploy/backup.sh --keep 14
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
