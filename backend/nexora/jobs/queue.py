@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,8 +53,10 @@ async def enqueue(
     if dedupe_key is not None:
         stmt = stmt.on_conflict_do_nothing(
             index_elements=[Job.dedupe_key],
-            index_where=Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING])
-            & Job.dedupe_key.is_not(None),
+            # Als fester Text: Mit gebundenen Parametern findet PostgreSQL den partiellen
+            # Index nicht mehr, sobald es für die vorbereitete Anweisung einen generischen
+            # Plan verwendet (ab der sechsten Ausführung auf derselben Verbindung).
+            index_where=text("status IN ('queued', 'running') AND dedupe_key IS NOT NULL"),
         )
     job_id = (await db.execute(stmt.returning(Job.id))).scalar_one_or_none()
     if job_id is None:

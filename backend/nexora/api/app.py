@@ -10,7 +10,17 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from nexora import __version__
-from nexora.api.routes import assets, audit, auth, health, jobs, networks, system, users
+from nexora.api.routes import (
+    assets,
+    audit,
+    auth,
+    discovery,
+    health,
+    jobs,
+    networks,
+    system,
+    users,
+)
 from nexora.core.config import Settings
 from nexora.core.errors import register_error_handlers
 from nexora.core.middleware import (
@@ -64,7 +74,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.auth = AuthService(settings.security, store)
 
     register_error_handlers(app)
-    for module in (health, auth, users, audit, system, assets, networks, jobs):
+    for module in (health, auth, users, audit, system, assets, networks, jobs, discovery):
         app.include_router(module.router, prefix=API_PREFIX)
 
     # Reihenfolge: zuletzt hinzugefügt = äußerste Schicht.

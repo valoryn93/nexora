@@ -103,6 +103,27 @@ export default function DashboardPage() {
           <Tile label="Fehlgeschlagene Jobs (24 h)" value={summary.data.failed_jobs_24h} to="/jobs" />
         </div>
       )}
+      {summary.data && summary.data.pending_candidates > 0 && (
+        <Alert kind="info">
+          <Link to="/discovery/freigabe" className="underline">
+            {summary.data.pending_candidates} neue(r) Fund(e) der Discovery warten auf Freigabe.
+          </Link>
+        </Alert>
+      )}
+      {summary.data && summary.data.failed_sources > 0 && (
+        <Alert>
+          <Link to="/discovery" className="underline">
+            {summary.data.failed_sources} Discovery-Quelle(n) mit Fehler bei der letzten Abfrage.
+          </Link>
+        </Alert>
+      )}
+      {summary.data && summary.data.missing_assets > 0 && (
+        <Alert kind="info">
+          <Link to="/assets?status=missing" className="underline">
+            {summary.data.missing_assets} Asset(s) wurden von der Discovery nicht mehr gefunden.
+          </Link>
+        </Alert>
+      )}
       {types.length > 0 && (
         <Card title="Assets nach Typ">
           <ul className="grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">

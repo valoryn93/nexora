@@ -40,7 +40,7 @@ from nexora.core.logging import redact_text
 from nexora.db.models import Job, JobLog, JobSchedule, JobStatus, WorkerHeartbeat
 from nexora.db.session import create_engine
 from nexora.jobs import queue, registry
-from nexora.jobs.context import JobCancelled, JobContext
+from nexora.jobs.context import JobCancelled, JobContext, JobFailed
 
 logger = logging.getLogger("nexora.worker")
 
@@ -242,6 +242,10 @@ class Worker:
             except JobCancelled:
                 await ctx.log("Job abgebrochen.", level="warning")
                 await self._finish(job, JobStatus.CANCELLED)
+            except JobFailed as exc:
+                message = redact_text(str(exc))
+                await ctx.log(f"Fehler: {message}", level="error")
+                await self._finish(job, JobStatus.FAILED, error=message)
             except asyncio.CancelledError:
                 if lease_task.done() and isinstance(lease_task.exception(), LeaseLost):
                     logger.warning(

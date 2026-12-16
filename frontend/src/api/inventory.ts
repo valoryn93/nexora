@@ -191,6 +191,9 @@ export type Summary = {
   networks: number;
   workers_online: number;
   failed_jobs_24h: number;
+  missing_assets: number;
+  pending_candidates: number;
+  failed_sources: number;
 };
 
 export function formatValue(value: unknown): string {

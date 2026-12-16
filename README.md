@@ -3,19 +3,19 @@
 Selbst gehostete Plattform, die das Homelab weitgehend automatisch dokumentiert
 und in einer späteren Ausbaustufe Wartung und Updates steuert.
 
-**Stand:** Version 0.3.1 – Phase 3 (Bestand und Job-Engine). Verfügbar sind
-Anmeldung mit optionaler Zwei-Faktor-Anmeldung, Benutzer- und Rechteverwaltung,
-Audit-Log, manuelle Pflege von Assets, Schnittstellen, IP-Adressen und Netzen mit
-Änderungshistorie sowie die Job-Engine mit Worker-Dienst. Die automatische
-Discovery folgt ab Phase 4.
+**Stand:** Version 0.4.0 – Phase 4 (Discovery für Proxmox VE und PBS).
+Verfügbar sind Anmeldung mit optionaler Zwei-Faktor-Anmeldung, Benutzer- und
+Rechteverwaltung, Audit-Log, Assets, Schnittstellen, IP-Adressen und Netze mit
+Änderungshistorie, die Job-Engine mit Worker-Dienst sowie die automatische
+Erfassung von Proxmox-Knoten, VMs, Containern und dem Sicherungsstand aus dem PBS.
 
 ## Installation (Debian 13, amd64)
 
 Empfohlen ist ein unprivilegierter LXC mit 2 vCPU, 2 GB RAM und 16 GB Disk.
 
 ```bash
-unzip nexora-0.3.1.zip
-cd nexora-0.3.1
+unzip nexora-0.4.0.zip
+cd nexora-0.4.0
 sudo ./install.sh
 ```
 
@@ -33,6 +33,27 @@ Startpasswort einmalig aus; es muss bei der ersten Anmeldung geändert werden.
 
 Ein erneuter Aufruf von `install.sh` mit einem neueren Archiv aktualisiert die
 Installation; Konfiguration, Daten und Benutzer bleiben erhalten.
+
+## Discovery einrichten (Proxmox VE und PBS)
+
+1. Unter **Discovery → Quelle hinzufügen** Art und Adresse eintragen
+   (z. B. `https://192.168.10.2:8006`) und **Zertifikat prüfen** wählen.
+2. Den angezeigten SHA-256-Fingerabdruck mit dem Wert auf dem Server vergleichen
+   und bestätigen.
+3. Auf dem Server ein reines Lese-Token anlegen. Die Befehle zeigt das Formular
+   unter „So legen Sie das Token an“:
+   - Proxmox VE: Benutzer `nexora@pve`, Rolle `PVEAuditor`, Token `discovery`
+     mit Privilege Separation.
+   - PBS: Benutzer `nexora@pbs`, Rolle `Audit`, Token `discovery`.
+4. Token-ID und Geheimnis eintragen, Intervall wählen (0 = nur manuell), speichern.
+5. Neue Funde erscheinen unter **Discovery → Freigabeliste**: übernehmen, einem
+   vorhandenen Asset zuordnen oder ignorieren.
+
+Für IP-Adressen von VMs braucht das Token zusätzlich das Recht
+`VM.GuestAgent.Audit` (PVE 9) bzw. `VM.Monitor` (PVE 8), und in der VM muss der
+QEMU-Gast-Agent laufen. Ändert sich das Zertifikat eines Servers, stoppt die
+Abfrage, ohne das Token zu senden. Dann in der Quelle das Zertifikat neu prüfen
+und bestätigen.
 
 **Master-Schlüssel sichern:** `/etc/nexora/secrets/master.key` verschlüsselt
 gespeicherte Geheimnisse (z. B. Zwei-Faktor-Schlüssel). Bitte getrennt von

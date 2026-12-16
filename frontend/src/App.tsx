@@ -13,6 +13,7 @@ import { NetworkDetailPage, NetworksPage } from "./pages/NetworksPage";
 import AuditPage from "./pages/AuditPage";
 import ChangePasswordPage from "./pages/ChangePasswordPage";
 import DashboardPage from "./pages/DashboardPage";
+import { CandidatesPage, SourceFormPage, SourcesPage } from "./pages/DiscoveryPage";
 import LoginPage from "./pages/LoginPage";
 import UsersPage from "./pages/UsersPage";
 
@@ -87,6 +88,10 @@ export function AppRoutes() {
         <Route path="assets/:id/bearbeiten" element={<RequireAdmin><AssetFormPage /></RequireAdmin>} />
         <Route path="netze" element={<NetworksPage />} />
         <Route path="netze/:id" element={<NetworkDetailPage />} />
+        <Route path="discovery" element={<SourcesPage />} />
+        <Route path="discovery/freigabe" element={<CandidatesPage />} />
+        <Route path="discovery/neu" element={<RequireAdmin><SourceFormPage /></RequireAdmin>} />
+        <Route path="discovery/:id/bearbeiten" element={<RequireAdmin><SourceFormPage /></RequireAdmin>} />
         <Route path="jobs" element={<JobsPage />} />
         <Route path="jobs/:id" element={<JobDetailPage />} />
         <Route

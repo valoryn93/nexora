@@ -19,6 +19,10 @@ logger = logging.getLogger("nexora.jobs")
 MAX_LOG_MESSAGE = 4000
 
 
+class JobFailed(Exception):
+    """Endgültiger Fehler: ein neuer Versuch würde nichts ändern (z. B. Token ungültig)."""
+
+
 class JobCancelled(Exception):
     """Der Job wurde abgebrochen (vom Admin oder beim Herunterfahren)."""
 

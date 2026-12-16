@@ -16,7 +16,17 @@ from nexora.api.schemas_inventory import (
     SystemStatusOut,
     WorkerOut,
 )
-from nexora.db.models import Job, JobSchedule, JobStatus, Network
+from nexora.db.models import (
+    Asset,
+    AssetStatus,
+    CandidateStatus,
+    DiscoveryCandidate,
+    DiscoverySource,
+    Job,
+    JobSchedule,
+    JobStatus,
+    Network,
+)
 from nexora.jobs import registry
 from nexora.jobs.worker import oldest_queued_age_seconds, worker_status_query
 from nexora.services import assets
@@ -71,6 +81,12 @@ async def system_status(request: Request, _: AdminPrincipal, db: Db) -> SystemSt
         .all()
     )
     schedules = list((await db.execute(select(JobSchedule).order_by(JobSchedule.name))).scalars())
+    source_names = {
+        f"discovery:{source_id}": name
+        for source_id, name in (
+            await db.execute(select(DiscoverySource.id, DiscoverySource.name))
+        ).all()
+    }
     return SystemStatusOut(
         version=__version__,
         workers=[WorkerOut.model_validate(w, from_attributes=True) for w in workers],
@@ -82,7 +98,11 @@ async def system_status(request: Request, _: AdminPrincipal, db: Db) -> SystemSt
             ScheduleOut(
                 name=s.name,
                 kind=s.kind,
-                label=(spec.label if (spec := registry.get(s.kind)) else s.kind),
+                label=(
+                    f"Discovery: {source_names[s.name]}"
+                    if s.name in source_names
+                    else (spec.label if (spec := registry.get(s.kind)) else s.kind)
+                ),
                 interval_seconds=s.interval_seconds,
                 enabled=s.enabled,
                 last_enqueued_at=s.last_enqueued_at,
@@ -101,4 +121,19 @@ async def summary(request: Request, _: UserPrincipal, db: Db) -> InventorySummar
         networks=networks,
         workers_online=len(workers),
         failed_jobs_24h=await _failed_last_day(db),
+        missing_assets=await _count(db, Asset, Asset.status == AssetStatus.MISSING),
+        pending_candidates=await _count(
+            db, DiscoveryCandidate, DiscoveryCandidate.status == CandidateStatus.PENDING
+        ),
+        failed_sources=await _count(
+            db,
+            DiscoverySource,
+            DiscoverySource.enabled.is_(True) & (DiscoverySource.last_status == "failed"),
+        ),
+    )
+
+
+async def _count(db: Db, model: Any, condition: Any) -> int:
+    return int(
+        (await db.execute(select(func.count()).select_from(model).where(condition))).scalar_one()
     )

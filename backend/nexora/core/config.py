@@ -109,6 +109,15 @@ class JobSettings(_Section):
     retention_days: int = Field(default=180, ge=1, le=3650)
 
 
+class DiscoverySettings(_Section):
+    # Zeitlimit je API-Anfrage an Proxmox VE / PBS
+    request_timeout_seconds: float = Field(default=20.0, ge=1, le=300)
+    # Obergrenze einer Antwort (Schutz vor Speicherüberlauf)
+    max_response_bytes: int = Field(default=16 * 1024 * 1024, ge=65536, le=256 * 1024 * 1024)
+    # Nur für Tests: Verbindungen zu Loopback-Adressen erlauben
+    allow_loopback: bool = False
+
+
 class LoggingSettings(_Section):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     format: Literal["json", "text"] = "json"
@@ -127,6 +136,7 @@ class Settings(BaseSettings):
     api: ApiSettings = ApiSettings()
     security: SecuritySettings = SecuritySettings()
     jobs: JobSettings = JobSettings()
+    discovery: DiscoverySettings = DiscoverySettings()
     logging: LoggingSettings = LoggingSettings()
 
     @classmethod

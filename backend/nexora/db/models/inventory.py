@@ -66,6 +66,8 @@ class IdentityKind(enum.StrEnum):
     HOSTNAME = "hostname"
     MACHINE_ID = "machine_id"
     VMID = "vmid"
+    # Stabiler Schlüssel einer Discovery-Quelle, z. B. "pve:pve1:lxc:101"
+    EXTERNAL = "external"
 
 
 def _created() -> Mapped[datetime]:

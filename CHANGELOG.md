@@ -2,6 +2,22 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
+Version 0.4.0 – 16.12.2026
+- Added: Discovery-Quellen für Proxmox VE und Proxmox Backup Server mit reinem Lese-Token (PVEAuditor bzw. Audit); Anlegen, Bearbeiten, Löschen, Intervall je Quelle (5 bis 10080 Minuten oder nur manuell), manueller Start.
+- Added: Zertifikatsprüfung vor dem Anlegen: Nexora zeigt Fingerabdruck, Aussteller und Gültigkeit; gespeichert wird erst nach Bestätigung. Alternativ Prüfung über die System-CAs (für ACME-Zertifikate).
+- Added: Proxmox VE: Knoten (Version, Kernel, CPU, RAM, Netzwerk mit Bridges und Adressen), VMs und Container mit Schnittstellen (MAC, Bridge, VLAN, MTU), IP-Adressen (Container-Konfiguration, laufende Container, Gast-Agent), CPU, RAM, Disk, Betriebssystem, Tags, Autostart und Zustand; Vorlagen werden übersprungen.
+- Added: PBS: Version, Datastores mit Belegung und der Sicherungsstand je Gast (Anzahl, letzte Sicherung, Prüfstatus, Größe, Schutz, Ablage) als Eigenschaft „backup“ samt Anzeige am Asset.
+- Added: Freigabeliste für neue Funde: als neues Asset übernehmen, einem vorhandenen Asset zuordnen (mit Vorschlag über MAC-, IP-Adresse oder Hostnamen) oder ignorieren. Optional „automatisch übernehmen“ je Quelle.
+- Added: Abgleich mit dem Bestand: Wiedererkennung über stabile Schlüssel, Gäste unter ihrem Knoten, Änderungen in der Historie (Quelle Discovery); von Hand gepflegte Felder, Schnittstellen, Adressen und Eigenschaften bleiben unangetastet.
+- Added: Nicht mehr gefundene Assets werden als „Nicht mehr gesehen“ markiert, aber nie gelöscht; bei erneutem Fund wieder aktiv. Unvollständige Läufe markieren nichts.
+- Added: Übersicht weist auf offene Funde, fehlerhafte Quellen und nicht mehr gesehene Assets hin; Zeitpläne zeigen den Namen der Quelle.
+- Added: Migration 0004 (Discovery-Quellen, Freigabeliste, Identitätstyp „external“).
+- Changed: Endgültige Fehler (ungültiges Token, geändertes Zertifikat, nicht erlaubte Adresse) beenden einen Job sofort ohne erneute Versuche.
+- Fixed: Ab der sechsten Job-Anlage über dieselbe Datenbankverbindung schlug die Duplikatprüfung mit einem internen Fehler fehl (partieller Index bei generischem Abfrageplan nicht gefunden).
+- Security: Der Fingerabdruck wird vor dem Senden des API-Tokens geprüft; bei Abweichung wird kein Token übertragen.
+- Security: Ziele werden vor der Verbindung aufgelöst und geprüft (kein Loopback, Link-Local, Multicast, reservierte Adressen); nur GET auf /api2/json, keine Weiterleitungen, Größen- und Zeitlimit je Antwort, mindestens TLS 1.2.
+- Security: API-Token werden verschlüsselt gespeichert, nie ausgegeben und nicht in Audit-Log oder Job-Protokoll geschrieben.
+
 Version 0.3.1 – 16.12.2026
 - Changed: install.sh wird ohne Argumente gestartet und fragt Hostname und IP-Adresse ab. Bei einer Aktualisierung schlägt es die bisherigen Werte vor (Enter übernimmt sie) und fragt, ob sie beibehalten werden sollen.
 - Changed: Bei der Erstinstallation schlägt install.sh den Hostnamen und die IP-Adresse des Systems vor; ungültige Eingaben werden erneut abgefragt; vor dem Start erscheint eine Zusammenfassung zur Bestätigung.

@@ -483,3 +483,6 @@ class InventorySummaryOut(BaseModel):
     networks: int
     workers_online: int
     failed_jobs_24h: int
+    missing_assets: int = 0
+    pending_candidates: int = 0
+    failed_sources: int = 0

@@ -478,3 +478,14 @@ async def test_job_list_pagination(app: FastAPI, client: AsyncClient) -> None:
             break
     assert len(seen) == len(set(seen)) == 5
     assert (await client.get("/api/v1/jobs", params={"cursor": "x"})).status_code == 422
+
+
+async def test_dedupe_survives_generic_plan(app: FastAPI) -> None:
+    """Regression: ON CONFLICT mit partiellem Index auch nach >5 Ausführungen (generischer Plan)."""
+    async with app.state.session_factory() as db:
+        for i in range(10):
+            job = await queue.enqueue(db, "test.idempotent", {}, dedupe_key=f"gen-plan-{i}")
+            assert job is not None
+            duplicate = await queue.enqueue(db, "test.idempotent", {}, dedupe_key=f"gen-plan-{i}")
+            assert duplicate is None
+        await db.rollback()

@@ -26,3 +26,8 @@ lockout_minutes = 15
 [logging]
 level = "INFO"
 format = "json"
+
+[discovery]
+# Zeitlimit je Anfrage an Proxmox VE / PBS (Sekunden) und Höchstgröße einer Antwort
+request_timeout_seconds = 20
+max_response_bytes = 16777216

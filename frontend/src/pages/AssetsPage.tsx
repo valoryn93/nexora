@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import {
   ASSET_STATUS_LABEL,
@@ -21,7 +21,11 @@ export default function AssetsPage() {
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
   const [type, setType] = useState<AssetType | "">("");
-  const [status, setStatus] = useState<AssetStatus | "">("");
+  const [params] = useSearchParams();
+  const initialStatus = params.get("status") ?? "";
+  const [status, setStatus] = useState<AssetStatus | "">(
+    initialStatus in ASSET_STATUS_LABEL ? (initialStatus as AssetStatus) : "",
+  );
 
   const query = useInfiniteQuery({
     queryKey: ["assets", { search, type, status }],

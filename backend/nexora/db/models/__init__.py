@@ -2,6 +2,14 @@
 
 from nexora.db.models.app_setting import AppSetting
 from nexora.db.models.auth import AuditEvent, AuthSession, RecoveryCode, Role, Secret, User
+from nexora.db.models.discovery import (
+    CandidateStatus,
+    DiscoveryCandidate,
+    DiscoverySource,
+    RunStatus,
+    SourceKind,
+    TlsMode,
+)
 from nexora.db.models.inventory import (
     Asset,
     AssetFact,
@@ -26,7 +34,10 @@ __all__ = [
     "AssetType",
     "AuditEvent",
     "AuthSession",
+    "CandidateStatus",
     "ChangeEvent",
+    "DiscoveryCandidate",
+    "DiscoverySource",
     "IdentityKind",
     "Interface",
     "IpAddress",
@@ -38,7 +49,10 @@ __all__ = [
     "RecordSource",
     "RecoveryCode",
     "Role",
+    "RunStatus",
     "Secret",
+    "SourceKind",
+    "TlsMode",
     "User",
     "WorkerHeartbeat",
 ]

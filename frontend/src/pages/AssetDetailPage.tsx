@@ -11,6 +11,7 @@ import {
   type ChangeEvent,
   type Interface,
 } from "../api/inventory";
+import { formatBytes, isBackup } from "../api/discovery";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, DetailRow, Field, formatDateTime } from "../components/ui";
 import { statusTone } from "./AssetsPage";
@@ -40,9 +41,30 @@ function useRun() {
   return { error, busy, run };
 }
 
+function BackupCard({ detail }: { detail: AssetDetail }) {
+  const fact = detail.facts.find((f) => f.key === "backup");
+  if (!fact || !isBackup(fact.value)) return null;
+  const b = fact.value;
+  const tone = b.count === 0 ? "bad" : b.verify === "failed" ? "bad" : b.verify === "ok" ? "good" : "warn";
+  const verifyLabel = { ok: "erfolgreich", failed: "fehlgeschlagen", none: "nicht geprüft" }[b.verify];
+  return (
+    <Card title="Sicherung (PBS)" actions={<Badge tone={tone}>{b.count === 0 ? "Keine Sicherung" : `Prüfung ${verifyLabel}`}</Badge>}>
+      <dl className="divide-y divide-slate-200 dark:divide-slate-800">
+        <DetailRow label="Letzte Sicherung">{formatDateTime(b.last_at)}</DetailRow>
+        <DetailRow label="Anzahl Sicherungen">{b.count}</DetailRow>
+        <DetailRow label="Größe (letzte)">{formatBytes(b.size_bytes)}</DetailRow>
+        <DetailRow label="Ablage">{b.locations.join(", ") || "–"}</DetailRow>
+        {b.protected && <DetailRow label="Geschützt">ja</DetailRow>}
+        <DetailRow label="Stand">{formatDateTime(b.checked_at)}</DetailRow>
+      </dl>
+    </Card>
+  );
+}
+
 function Overview({ detail }: { detail: AssetDetail }) {
   const a = detail.asset;
   return (
+    <>
     <Card title="Übersicht">
       <dl className="divide-y divide-slate-200 dark:divide-slate-800">
         <DetailRow label="Typ">{ASSET_TYPE_LABEL[a.asset_type]}</DetailRow>
@@ -78,6 +100,8 @@ function Overview({ detail }: { detail: AssetDetail }) {
         </div>
       )}
     </Card>
+    <BackupCard detail={detail} />
+    </>
   );
 }
 
