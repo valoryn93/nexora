@@ -59,4 +59,5 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: shellcheck -x deploy/*.sh
+      - run: shellcheck -x deploy/*.sh deploy/tests/*.sh
+      - run: bash deploy/tests/test_install_prompts.sh

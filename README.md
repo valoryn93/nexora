@@ -3,7 +3,7 @@
 Selbst gehostete Plattform, die das Homelab weitgehend automatisch dokumentiert
 und in einer späteren Ausbaustufe Wartung und Updates steuert.
 
-**Stand:** Version 0.3.0 – Phase 3 (Bestand und Job-Engine). Verfügbar sind
+**Stand:** Version 0.3.1 – Phase 3 (Bestand und Job-Engine). Verfügbar sind
 Anmeldung mit optionaler Zwei-Faktor-Anmeldung, Benutzer- und Rechteverwaltung,
 Audit-Log, manuelle Pflege von Assets, Schnittstellen, IP-Adressen und Netzen mit
 Änderungshistorie sowie die Job-Engine mit Worker-Dienst. Die automatische
@@ -14,12 +14,17 @@ Discovery folgt ab Phase 4.
 Empfohlen ist ein unprivilegierter LXC mit 2 vCPU, 2 GB RAM und 16 GB Disk.
 
 ```bash
-unzip nexora-0.3.0.zip
-cd nexora-0.3.0
-sudo ./install.sh --hostname nexora.lan --address 192.168.10.40
+unzip nexora-0.3.1.zip
+cd nexora-0.3.1
+sudo ./install.sh
 ```
 
-Danach ist Nexora unter `https://nexora.lan/` erreichbar. Das Root-Zertifikat
+Das Skript fragt Hostname und IP-Adresse ab und schlägt passende Werte vor; Enter
+übernimmt den Vorschlag. Bei einer Aktualisierung werden die bisherigen Werte
+angeboten. Für automatisierte Läufe: `sudo ./install.sh --yes` (ohne
+Rückfragen), optional mit `--hostname`, `--address` oder `--no-address`.
+
+Danach ist Nexora unter `https://<hostname>/` erreichbar. Das Root-Zertifikat
 der internen CA liegt unter `/etc/nexora/ca-root.crt` und muss auf den Geräten
 als vertrauenswürdige Zertifizierungsstelle importiert werden.
 

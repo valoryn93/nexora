@@ -2,7 +2,11 @@
 # Nexora – Installation und Aktualisierung auf Debian 13 (amd64)
 #
 # Aufruf aus dem entpackten Release-Verzeichnis:
-#   sudo ./install.sh --hostname nexora.lan [--address 192.168.10.40]
+#   sudo ./install.sh
+#
+# Hostname und IP-Adresse werden abgefragt. Bei einer Aktualisierung schlägt das
+# Skript die bisherigen Werte vor; Enter übernimmt sie. Für automatisierte Läufe
+# gibt es --yes sowie --hostname/--address (siehe --help).
 #
 # Das Skript ist wiederholbar: Ein erneuter Lauf installiert die Version aus
 # diesem Archiv, ohne bestehende Konfiguration oder Daten zu überschreiben.
@@ -24,15 +28,23 @@ readonly SECRETS_DIR="${CONFIG_DIR}/secrets"
 readonly MASTER_KEY="${SECRETS_DIR}/master.key"
 readonly DB_NAME="nexora"
 readonly UNIT_DIR="/etc/systemd/system"
-readonly CADDYFILE="/etc/caddy/Caddyfile"
+# NEXORA_INSTALL_ROOT ist nur für die automatischen Tests gedacht (leer im Betrieb).
+readonly CADDYFILE="${NEXORA_INSTALL_ROOT:-}/etc/caddy/Caddyfile"
 readonly CADDY_ROOT_CA="/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt"
 readonly PUBLIC_CA="${CONFIG_DIR}/ca-root.crt"
+readonly INSTALL_CONF="${NEXORA_INSTALL_ROOT:-}${CONFIG_DIR}/install.conf"
 readonly MANAGED_MARKER="# Verwaltet von Nexora"
 readonly MIN_FREE_MB=1024
 readonly APT_PACKAGES=(postgresql python3 python3-venv caddy curl ca-certificates)
 
 HOSTNAME_ARG=""
 ADDRESS_ARG=""
+ADDRESS_SET=0       # --address oder --no-address angegeben
+ASSUME_YES=0        # --yes: nicht nachfragen
+INPUT_FD=0          # Eingabe für Rückfragen (Terminal, sonst stdin)
+HAVE_TTY=0
+NEXORA_HOSTNAME=""  # endgültige Werte
+NEXORA_ADDRESS=""
 VERSION=""
 ADMIN_OUTPUT=""
 MASTER_KEY_CREATED=0
@@ -57,10 +69,15 @@ trap 'on_error $LINENO' ERR
 
 usage() {
   cat <<'USAGE'
-Verwendung: sudo ./install.sh --hostname NAME [--address IP]
+Verwendung: sudo ./install.sh [Optionen]
 
-  --hostname NAME   DNS-Name, unter dem Nexora erreichbar ist (z. B. nexora.lan)
-  --address IP      zusätzlich per IP-Adresse erreichbar (Zertifikat enthält die IP)
+Ohne Optionen fragt das Skript Hostname und IP-Adresse ab. Bei einer
+Aktualisierung werden die bisherigen Werte vorgeschlagen.
+
+  --hostname NAME   Hostname vorgeben (keine Rückfrage)
+  --address IP      IP-Adresse vorgeben (keine Rückfrage)
+  --no-address      Nexora nur per Hostname erreichbar machen
+  -y, --yes         ohne Rückfragen: bisherige bzw. erkannte Werte verwenden
   -h, --help        diese Hilfe
 USAGE
 }
@@ -68,23 +85,255 @@ USAGE
 parse_args() {
   while (($#)); do
     case "$1" in
-      --hostname) HOSTNAME_ARG="${2:-}"; shift 2 ;;
-      --address)  ADDRESS_ARG="${2:-}"; shift 2 ;;
-      -h|--help)  usage; exit 0 ;;
+      --hostname)   HOSTNAME_ARG="${2:-}"; shift 2 ;;
+      --address)    ADDRESS_ARG="${2:-}"; ADDRESS_SET=1; shift 2 ;;
+      --no-address) ADDRESS_ARG=""; ADDRESS_SET=1; shift ;;
+      -y|--yes)     ASSUME_YES=1; shift ;;
+      -h|--help)    usage; exit 0 ;;
       *) usage; die "Unbekannte Option: $1" ;;
     esac
   done
-  [[ -n "$HOSTNAME_ARG" ]] || { usage; die "--hostname ist erforderlich"; }
-  # Nur gültige DNS-Namen (Buchstaben, Ziffern, Bindestrich, Punkt) – verhindert
-  # Einschleusen von Caddyfile-Syntax.
-  [[ "$HOSTNAME_ARG" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$ ]] \
-    || die "Ungültiger Hostname: $HOSTNAME_ARG"
-  if [[ -n "$ADDRESS_ARG" ]]; then
-    [[ "$ADDRESS_ARG" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "Ungültige IPv4-Adresse: $ADDRESS_ARG"
-    local octet
-    IFS=. read -r -a octets <<<"$ADDRESS_ARG"
-    for octet in "${octets[@]}"; do ((octet <= 255)) || die "Ungültige IPv4-Adresse: $ADDRESS_ARG"; done
+  if [[ -n "$HOSTNAME_ARG" ]] && ! valid_hostname "$HOSTNAME_ARG"; then
+    die "Ungültiger Hostname: $HOSTNAME_ARG"
   fi
+  if [[ -n "$ADDRESS_ARG" ]] && ! valid_ipv4 "$ADDRESS_ARG"; then
+    die "Ungültige IPv4-Adresse: $ADDRESS_ARG"
+  fi
+}
+
+# ------------------------------------------------------------------ Eingaben prüfen
+
+valid_hostname() {
+  # Nur Buchstaben, Ziffern, Bindestrich und Punkt – verhindert zugleich das
+  # Einschleusen von Caddyfile-Syntax.
+  local name="$1"
+  ((${#name} <= 253)) || return 1
+  [[ "$name" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$ ]]
+}
+
+valid_ipv4() {
+  local address="$1" octet
+  [[ "$address" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  local -a octets
+  IFS=. read -r -a octets <<<"$address"
+  for octet in "${octets[@]}"; do
+    [[ "$octet" =~ ^(0|[1-9][0-9]*)$ ]] || return 1
+    ((octet <= 255)) || return 1
+  done
+}
+
+# ------------------------------------------------------------------ Rückfragen
+
+open_input() {
+  # Rückfragen über das Terminal, auch wenn stdin umgeleitet ist.
+  # NEXORA_INSTALL_STDIN=1 (nur Tests): Antworten von stdin lesen.
+  if [[ "${NEXORA_INSTALL_STDIN:-0}" == "1" ]]; then
+    INPUT_FD=0
+    HAVE_TTY=1
+  elif { exec 3</dev/tty; } 2>/dev/null; then
+    INPUT_FD=3
+    HAVE_TTY=1
+  elif [[ -t 0 ]]; then
+    INPUT_FD=0
+    HAVE_TTY=1
+  else
+    INPUT_FD=0
+    HAVE_TTY=0
+  fi
+}
+
+# ask "Frage" "Vorschlag" → Antwort in REPLY (Enter übernimmt den Vorschlag)
+ask() {
+  local question="$1" default="${2:-}" answer=""
+  if [[ -n "$default" ]]; then
+    printf '%s [%s]: ' "$question" "$default" >&2
+  else
+    printf '%s: ' "$question" >&2
+  fi
+  if ! IFS= read -r -u "$INPUT_FD" answer; then
+    printf '\n' >&2
+    die "Keine Eingabe möglich (Abbruch)."
+  fi
+  answer="${answer#"${answer%%[![:space:]]*}"}"
+  answer="${answer%"${answer##*[![:space:]]}"}"
+  REPLY="${answer:-$default}"
+}
+
+# ask_yes_no "Frage" J|N → Rückgabewert 0 für Ja
+ask_yes_no() {
+  local question="$1" default="${2:-J}" hint
+  [[ "$default" == "J" ]] && hint="J/n" || hint="j/N"
+  while true; do
+    printf '%s [%s]: ' "$question" "$hint" >&2
+    local answer=""
+    if ! IFS= read -r -u "$INPUT_FD" answer; then
+      printf '\n' >&2
+      die "Keine Eingabe möglich (Abbruch)."
+    fi
+    answer="${answer:-$default}"
+    case "${answer,,}" in
+      j|ja|y|yes) return 0 ;;
+      n|nein|no)  return 1 ;;
+      *) printf 'Bitte j oder n eingeben.\n' >&2 ;;
+    esac
+  done
+}
+
+ask_hostname() {
+  local default="$1"
+  while true; do
+    ask "Hostname, unter dem Nexora erreichbar ist" "$default"
+    if valid_hostname "$REPLY"; then
+      return 0
+    fi
+    printf 'Ungültiger Hostname. Erlaubt: Buchstaben, Ziffern, Bindestrich, Punkt (z. B. nexora.lan).\n' >&2
+  done
+}
+
+# Leere Eingabe oder "-" bedeutet: keine IP-Adresse.
+ask_address() {
+  local default="$1"
+  while true; do
+    ask "IP-Adresse (leer oder - für keine)" "$default"
+    if [[ -z "$REPLY" || "$REPLY" == "-" ]]; then
+      REPLY=""
+      return 0
+    fi
+    if valid_ipv4 "$REPLY"; then
+      return 0
+    fi
+    printf 'Ungültige IPv4-Adresse (z. B. 192.168.10.40).\n' >&2
+  done
+}
+
+# ------------------------------------------------------------------ Vorschläge
+
+detect_hostname() {
+  local name
+  name="$(hostname -f 2>/dev/null || true)"
+  valid_hostname "$name" || name="$(hostname 2>/dev/null || true)"
+  valid_hostname "$name" && printf '%s' "$name"
+}
+
+detect_address() {
+  local address
+  address="$(ip -4 route get 1.1.1.1 2>/dev/null \
+    | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}')"
+  if ! valid_ipv4 "${address:-}"; then
+    address="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  fi
+  valid_ipv4 "${address:-}" && printf '%s' "$address"
+}
+
+# Bisherige Werte: aus install.conf, sonst aus einer von Nexora verwalteten
+# Caddy-Konfiguration (Installationen vor 0.3.1). Setzt PREV_HOSTNAME, PREV_ADDRESS
+# und PREV_FOUND.
+load_previous() {
+  PREV_HOSTNAME=""
+  PREV_ADDRESS=""
+  PREV_FOUND=0
+  if [[ -f "$INSTALL_CONF" ]]; then
+    local key value
+    while IFS='=' read -r key value; do
+      case "$key" in
+        HOSTNAME) valid_hostname "$value" && PREV_HOSTNAME="$value" ;;
+        ADDRESS)  [[ -z "$value" ]] || { valid_ipv4 "$value" && PREV_ADDRESS="$value"; } ;;
+      esac
+    done <"$INSTALL_CONF"
+    [[ -n "$PREV_HOSTNAME" ]] && PREV_FOUND=1
+    return 0
+  fi
+  if [[ -f "$CADDYFILE" ]] && head -n1 "$CADDYFILE" | grep -q "^${MANAGED_MARKER}"; then
+    local line site
+    line="$(grep -m1 -E '^https://[^ ]+.*\{$' "$CADDYFILE" || true)"
+    for site in ${line//,/ }; do
+      site="${site#https://}"
+      [[ "$site" == "{" || -z "$site" ]] && continue
+      if valid_ipv4 "$site"; then
+        PREV_ADDRESS="$site"
+      elif valid_hostname "$site" && [[ -z "$PREV_HOSTNAME" ]]; then
+        PREV_HOSTNAME="$site"
+      fi
+    done
+    [[ -n "$PREV_HOSTNAME" ]] && PREV_FOUND=1
+  fi
+  return 0
+}
+
+configure_access() {
+  load_previous
+  open_input
+  local interactive=1
+  if ((ASSUME_YES)) || ((HAVE_TTY == 0)); then
+    interactive=0
+  fi
+
+  # Hostname
+  if [[ -n "$HOSTNAME_ARG" ]]; then
+    NEXORA_HOSTNAME="$HOSTNAME_ARG"
+  elif ((PREV_FOUND)); then
+    if ((interactive == 0)) || ask_yes_no "Hostname '${PREV_HOSTNAME}' beibehalten?" J; then
+      NEXORA_HOSTNAME="$PREV_HOSTNAME"
+    else
+      ask_hostname ""
+      NEXORA_HOSTNAME="$REPLY"
+    fi
+  else
+    local suggestion
+    suggestion="$(detect_hostname || true)"
+    if ((interactive)); then
+      ask_hostname "$suggestion"
+      NEXORA_HOSTNAME="$REPLY"
+    else
+      [[ -n "$suggestion" ]] || die "Kein Hostname erkannt. Bitte --hostname angeben."
+      NEXORA_HOSTNAME="$suggestion"
+    fi
+  fi
+
+  # IP-Adresse
+  if ((ADDRESS_SET)); then
+    NEXORA_ADDRESS="$ADDRESS_ARG"
+  elif ((PREV_FOUND)) && [[ -n "$PREV_ADDRESS" ]]; then
+    if ((interactive == 0)) || ask_yes_no "IP-Adresse '${PREV_ADDRESS}' beibehalten?" J; then
+      NEXORA_ADDRESS="$PREV_ADDRESS"
+    else
+      ask_address "$(detect_address || true)"
+      NEXORA_ADDRESS="$REPLY"
+    fi
+  elif ((PREV_FOUND)); then
+    # Bisher ohne IP-Adresse installiert
+    if ((interactive)) && ask_yes_no "Nexora zusätzlich per IP-Adresse erreichbar machen?" N; then
+      ask_address "$(detect_address || true)"
+      NEXORA_ADDRESS="$REPLY"
+    fi
+  else
+    local suggestion
+    suggestion="$(detect_address || true)"
+    if ((interactive)); then
+      ask_address "$suggestion"
+      NEXORA_ADDRESS="$REPLY"
+    else
+      NEXORA_ADDRESS="$suggestion"
+    fi
+  fi
+
+  printf '\n  Hostname:    %s\n  IP-Adresse:  %s\n  Version:     %s\n\n' \
+    "$NEXORA_HOSTNAME" "${NEXORA_ADDRESS:-(keine)}" "$VERSION" >&2
+  if ((interactive)) && ! ask_yes_no "Installation mit diesen Werten starten?" J; then
+    die "Abgebrochen; es wurde nichts geändert."
+  fi
+}
+
+save_access() {
+  local tmp
+  tmp="$(mktemp "${CONFIG_DIR}/.install.conf.XXXXXX")"
+  {
+    printf '# Verwaltet von Nexora (install.sh) – Werte der letzten Installation\n'
+    printf 'HOSTNAME=%s\n' "$NEXORA_HOSTNAME"
+    printf 'ADDRESS=%s\n' "$NEXORA_ADDRESS"
+  } >"$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$INSTALL_CONF"
 }
 
 check_system() {
@@ -292,8 +541,8 @@ wait_for_api() {
 
 configure_caddy() {
   log "Caddy konfigurieren"
-  local sites="https://${HOSTNAME_ARG}"
-  [[ -n "$ADDRESS_ARG" ]] && sites+=", https://${ADDRESS_ARG}"
+  local sites="https://${NEXORA_HOSTNAME}"
+  [[ -n "$NEXORA_ADDRESS" ]] && sites+=", https://${NEXORA_ADDRESS}"
   local rendered
   rendered="$(mktemp)"
   sed "s|@@SITE_ADDRESSES@@|${sites}|" "${SCRIPT_DIR}/deploy/caddy/Caddyfile.template" >"$rendered"
@@ -317,14 +566,14 @@ verify_tls() {
   for _ in $(seq 1 30); do
     [[ -f "$CADDY_ROOT_CA" ]] && break
     # Das erste Zertifikat entsteht beim ersten Aufruf bzw. kurz nach dem Start.
-    curl -sk --max-time 2 --resolve "${HOSTNAME_ARG}:443:127.0.0.1" \
-      "https://${HOSTNAME_ARG}/" >/dev/null 2>&1 || true
+    curl -sk --max-time 2 --resolve "${NEXORA_HOSTNAME}:443:127.0.0.1" \
+      "https://${NEXORA_HOSTNAME}/" >/dev/null 2>&1 || true
     sleep 1
   done
   [[ -f "$CADDY_ROOT_CA" ]] || die "Caddy hat keine interne CA erzeugt (${CADDY_ROOT_CA})."
   install -o root -g root -m 0644 "$CADDY_ROOT_CA" "$PUBLIC_CA"
-  curl -fsS --max-time 5 --cacert "$PUBLIC_CA" --resolve "${HOSTNAME_ARG}:443:127.0.0.1" \
-    "https://${HOSTNAME_ARG}/api/v1/health" >/dev/null \
+  curl -fsS --max-time 5 --cacert "$PUBLIC_CA" --resolve "${NEXORA_HOSTNAME}:443:127.0.0.1" \
+    "https://${NEXORA_HOSTNAME}/api/v1/health" >/dev/null \
     || die "HTTPS-Prüfung über Caddy fehlgeschlagen."
 }
 
@@ -344,6 +593,7 @@ main() {
   parse_args "$@"
   check_system
   check_release
+  configure_access
   install_packages
   create_user_and_dirs
   create_master_key
@@ -358,11 +608,12 @@ main() {
   wait_for_api
   configure_caddy
   verify_tls
+  save_access
   cleanup_old_releases
 
   log "Nexora ${VERSION} ist installiert."
-  printf '\n  Adresse:          https://%s/\n' "$HOSTNAME_ARG"
-  [[ -n "$ADDRESS_ARG" ]] && printf '                    https://%s/\n' "$ADDRESS_ARG"
+  printf '\n  Adresse:          https://%s/\n' "$NEXORA_HOSTNAME"
+  [[ -n "$NEXORA_ADDRESS" ]] && printf '                    https://%s/\n' "$NEXORA_ADDRESS"
   printf '  Root-Zertifikat:  %s\n' "$PUBLIC_CA"
   printf '                    (auf den Clients als vertrauenswürdige CA importieren)\n'
   printf '  Konfiguration:    %s\n' "$CONFIG_FILE"
@@ -377,4 +628,7 @@ main() {
   fi
 }
 
-main "$@"
+# Beim Einbinden (Tests) nur Funktionen definieren, nichts ausführen.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

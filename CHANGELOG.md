@@ -2,6 +2,13 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
+Version 0.3.1 – 16.12.2026
+- Changed: install.sh wird ohne Argumente gestartet und fragt Hostname und IP-Adresse ab. Bei einer Aktualisierung schlägt es die bisherigen Werte vor (Enter übernimmt sie) und fragt, ob sie beibehalten werden sollen.
+- Changed: Bei der Erstinstallation schlägt install.sh den Hostnamen und die IP-Adresse des Systems vor; ungültige Eingaben werden erneut abgefragt; vor dem Start erscheint eine Zusammenfassung zur Bestätigung.
+- Added: Die Werte werden in /etc/nexora/install.conf gespeichert; Installationen bis 0.3.0 übernehmen sie aus der von Nexora verwalteten Caddy-Konfiguration.
+- Added: Optionen für automatisierte Läufe: --yes (ohne Rückfragen), --hostname, --address, --no-address.
+- Added: Automatische Tests für die Abfragen des Installationsskripts (18 Fälle).
+
 Version 0.3.0 – 16.12.2026
 - Added: Assets mit Typ, Status, Hierarchie (z. B. Proxmox-Host → Gäste), Hostname, Standort, Hersteller, Modell, Seriennummer, Tags und Beschreibung.
 - Added: Schnittstellen (MAC, MTU, VLANs, Bridge) und IP-Adressen je Asset; primäre Adresse; Hinweis bei doppelt vergebenen IP-Adressen.
