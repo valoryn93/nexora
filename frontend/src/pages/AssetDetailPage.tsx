@@ -17,6 +17,7 @@ import { Alert, Badge, Button, Card, DetailRow, Field, formatDateTime } from "..
 import { AccessCard, DocTab, HomeAssistantInfo, ServicesCard } from "./AssetDocs";
 import { LinksCard, NetworkCard, SnmpCard, SshCard, SystemTab } from "./AssetSystem";
 import { statusTone } from "./AssetsPage";
+import { useStartReport } from "./ReportsPage";
 
 const SSH_TYPES = ["pve_node", "pbs", "lxc", "vm", "server", "nas", "other"];
 
@@ -333,6 +334,7 @@ export default function AssetDetailPage() {
     await queryClient.invalidateQueries({ queryKey: ["asset", id] });
   };
   const { error, run } = useRun();
+  const report = useStartReport();
 
   if (detail.isPending) return <p className="text-sm">Wird geladen …</p>;
   if (detail.error) return <Alert>{errorMessage(detail.error)}</Alert>;
@@ -347,6 +349,9 @@ export default function AssetDetailPage() {
         </div>
         {admin && (
           <div className="flex gap-2">
+            <Button variant="secondary" onClick={() => report.start({ scope: "asset", asset_id: a.id })}>
+              PDF-Bericht
+            </Button>
             <Link to={`/assets/${a.id}/bearbeiten`} className="rounded-lg border border-slate-300 px-4 py-2 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">
               Bearbeiten
             </Link>
@@ -367,6 +372,7 @@ export default function AssetDetailPage() {
         )}
       </div>
       {error && <Alert>{error}</Alert>}
+      {report.error && <Alert>{report.error}</Alert>}
       <div role="tablist" aria-label="Bereiche" className="-mx-1 flex gap-1 overflow-x-auto">
         {TABS.map(([key, label]) => (
           <button
