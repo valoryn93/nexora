@@ -2,3 +2,8 @@
 
 /* Dark Mode über die Klasse "dark" am <html>-Element (gesteuert in theme.ts). */
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* Container der Topologie-Karte (ersetzt das von Cytoscape eingefügte Stylesheet, siehe index.html) */
+.__________cytoscape_container {
+  position: relative;
+}

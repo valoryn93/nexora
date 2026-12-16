@@ -1,6 +1,6 @@
 [project]
 name = "nexora"
-version = "0.6.1"
+version = "1.0.0"
 description = "Nexora – selbst gehostete Dokumentations- und Wartungsplattform für das Homelab"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"

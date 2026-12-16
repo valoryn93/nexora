@@ -2,6 +2,40 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
+Version 1.0.0 – 16.12.2026
+- Added: update.sh für Aktualisierungen: Sicherung vorab, Installation, Prüfung von API, Version und Worker; bei einem Fehler automatisches Rollback auf die vorherige Version samt Datenbankstand.
+- Added: Vollständige Dokumentation als PDF (docs/Nexora-Dokumentation.pdf) mit Installation, Bedienung, Architektur, Sicherheitskonzept, Testergebnissen und Changelog.
+- Added: Last- und Grenzfalltests (300 Assets mit Verbindungen, 50 gleichzeitige Anfragen, Gesamtbericht) sowie Zugriffsschutz-Tests für alle neuen Endpunkte.
+- Security: Sicherheitsprüfung 1.0.0 nach OWASP ASVS (docs/sicherheitspruefung-1.0.0.md).
+
+Version 0.9.0 – 16.12.2026
+- Added: PDF-Berichte: Gesamtdokumentation (Überblick, Hinweise, Netze, Verbindungen, Assets mit Diensten, Zugangsverweisen und Dokumentation) und Bericht je Asset mit Schnittstellen.
+- Added: Seite „Berichte“ (Verwaltung) mit Download, Löschen und wöchentlichem Gesamtbericht als Zeitplan; Aufbewahrung einstellbar (Standard 90 Tage).
+- Added: backup.sh (nexora-backup) sichert Datenbank, Konfiguration und optional Berichte; Prüfsumme, Aufbewahrung, Schlüssel-ID im Manifest; Master-Schlüssel nur getrennt per --export-key.
+- Added: restore.sh (nexora-restore) mit Prüfsummen- und Archivprüfung, Sicherheitskopie des aktuellen Stands, Rechten für den Worker, Migrationen und Schlüsselprüfung.
+- Added: Befehl `nexora-manage check-secrets` prüft, ob der Master-Schlüssel zur Datenbank passt.
+- Added: systemd-Timer nexora-backup.timer für eine tägliche Sicherung (installiert, Aktivierung auf Wunsch).
+- Added: Migration 0010 (Berichte, Zeitplan bericht.gesamt).
+- Changed: Der Installer legt /var/lib/nexora/reports an und installiert fonts-dejavu-core für Umlaute und Sonderzeichen im PDF.
+- Security: Berichte liegen nur im Berichtsverzeichnis; Dateinamen werden geprüft (kein Path Traversal); Download nur angemeldet; Archive mit Links oder unsicheren Pfaden werden bei der Wiederherstellung abgelehnt.
+
+Version 0.8.0 – 16.12.2026
+- Added: Dokumentation je Asset in Markdown (Reiter „Dokumentation“), sicher dargestellt ohne HTML und Bilder, mit Versionsschutz beim Speichern.
+- Added: Dienstverzeichnis (Name, Adresse, Port, Protokoll, Beschreibung) am Asset und als Gesamtliste unter Inventar › Dienste.
+- Added: Zugangsreferenzen (Name, Benutzer, Adresse, Ablageort, Notizen) – bewusst ohne Passwortfeld; erkennbare Passwörter in Notizen werden abgelehnt.
+- Added: Home Assistant als Discovery-Quelle (Long-Lived Access Token, HTTPS oder HTTP mit Warnung): ein Asset mit Version, Integrationen, Bereichen, Geräten und durchsuchbarer Entitätenliste.
+- Added: Hinweise auf der Übersicht: PBS auf dem gesicherten Host, fehlende, alte oder fehlgeschlagene Sicherungen, fehlgeschlagene Dienste, Sicherheitsupdates.
+- Added: Migration 0009 (Dokumentation, Dienste, Zugangsreferenzen, Quellenart homeassistant, TLS-Modus none).
+- Security: Links nur für http(s); Adressen mit Zugangsdaten werden abgelehnt; HTTP nur für Home Assistant und nie mit festgelegtem Zertifikat.
+
+Version 0.7.0 – 16.12.2026
+- Added: Topologie als interaktive Karte (Host/Gast mit Bridge und VLAN, LLDP, MAC-Tabelle, Netze) mit Filtern nach Verbindungsart, VLAN und Typ sowie Listenansicht.
+- Added: Manuelle Verbindungen für Geräte ohne LLDP; sie bleiben bei jeder Discovery erhalten.
+- Added: Netzwerkscan eines privaten Bereichs (bis /22) per TCP-Verbindungsaufbau ohne Sonderrechte; Treffer erscheinen in den Netzwerk-Clients mit offenen Ports und werden bekannten Assets zugeordnet.
+- Added: Migration 0008 (Topologie-Kanten, Clients ohne MAC, offene Ports).
+- Changed: Menü in Bereiche gegliedert: Übersicht, Inventar, Discovery (Quellen, Freigabe, Clients, Scan, SSH, SNMP), Verwaltung; „Mein Konto“ in der Kopfzeile.
+- Security: Scans nur auf ausdrücklichen Start durch Admins, nur private Netze, ein Scan je Netz gleichzeitig, Audit-Eintrag.
+
 Version 0.6.1 – 16.12.2026
 - Added: SNMP v1 für ältere Geräte (viele Drucker); Tabellen werden dort per GETNEXT gelesen.
 - Added: Diagnosebefehl `sudo nexora-manage snmp-test <IP> --community <Wert>` (prüft v1 und v2c) bzw. `--profile <Name>`; zeigt die Originalmeldung von pysnmp.

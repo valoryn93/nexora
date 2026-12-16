@@ -3,13 +3,12 @@
 Selbst gehostete Plattform, die das Homelab weitgehend automatisch dokumentiert
 und in einer späteren Ausbaustufe Wartung und Updates steuert.
 
-**Stand:** Version 0.6.1 – Phase 6 (OPNsense, SNMP/LLDP, Netzwerk-Clients).
-Verfügbar sind Anmeldung mit optionaler Zwei-Faktor-Anmeldung, Benutzer- und
-Rechteverwaltung, Audit-Log, Assets, Schnittstellen, IP-Adressen und Netze mit
-Änderungshistorie, die Job-Engine mit Worker-Dienst sowie die automatische
-Erfassung von Proxmox-Knoten, VMs, Containern und dem Sicherungsstand aus dem PBS
-sowie Pakete, Updates, Dienste, Ports und Docker-Container per SSH, Netzwerkgeräte
-per SNMP mit LLDP und MAC-Tabellen und Netze, DHCP-Leases und ARP aus der OPNsense.
+**Stand:** Version 1.0.0 – Dokumentationsplattform vollständig (Phasen 0–10).
+Nexora erfasst Proxmox VE, PBS, OPNsense, Home Assistant, Debian-Systeme (SSH) und
+Netzwerkgeräte (SNMP, LLDP, MAC-Tabellen), scannt private Netze, zeichnet die
+Topologie, führt Dokumentation, Dienste und Zugangsverweise (ohne Passwörter) je Asset,
+weist auf Risiken hin (Sicherungen, Updates, Dienste) und erzeugt PDF-Berichte.
+Die vollständige Dokumentation liegt als PDF unter `docs/Nexora-Dokumentation.pdf`.
 
 ## Installation (Debian 13, amd64)
 
@@ -107,16 +106,47 @@ vom Nexora-LXC zum Gerät?
 gespeicherte Geheimnisse (z. B. Zwei-Faktor-Schlüssel). Bitte getrennt von
 Datenbank-Backups aufbewahren.
 
+## Home Assistant anbinden
+
+In Home Assistant unter Profil › Sicherheit ein „Langlebiges Zugangstoken“ erzeugen
+(für Bereiche und Geräte von einem Administrator). In Nexora unter Discovery › Quellen
+eine Quelle „Home Assistant“ mit `https://ha.lan:8123` oder `http://…` anlegen. Bei HTTP
+wird das Token unverschlüsselt übertragen; Nexora warnt entsprechend.
+
+## Netzwerkscan, Topologie, Berichte
+
+- **Scan** (Discovery › Scan): private Netze bis /22, TCP-Verbindungsaufbau auf typische
+  Ports; Treffer erscheinen unter Clients. Ein Scan kann von IDS als Angriff gewertet werden.
+- **Topologie** (Inventar › Topologie): Karte aus Proxmox, LLDP, MAC-Tabellen und manuellen
+  Verbindungen.
+- **Berichte** (Verwaltung › Berichte): PDF-Gesamtbericht (auch wöchentlich automatisch)
+  und Bericht je Asset; Ablage `/var/lib/nexora/reports`, Aufbewahrung `[reports]` in der
+  Konfiguration.
+
+## Sicherung, Wiederherstellung, Aktualisierung
+
+| Aufgabe | Befehl |
+| --- | --- |
+| Sicherung | `sudo nexora-backup` (Ziel `/var/backups/nexora`, `--with-reports`, `--keep N`) |
+| Master-Schlüssel exportieren | `sudo nexora-backup --export-key /root/nexora-master.key` |
+| Tägliche Sicherung | `sudo systemctl enable --now nexora-backup.timer` |
+| Wiederherstellen | `sudo nexora-restore /var/backups/nexora/nexora-backup-….tar.gz [--key DATEI]` |
+| Schlüssel prüfen | `sudo nexora-manage check-secrets` |
+| Aktualisieren | neues Release entpacken, darin `sudo ./update.sh` (mit Sicherung und Rollback) |
+
+Der Master-Schlüssel ist nie im Sicherungsarchiv. Ohne ihn sind gespeicherte Tokens,
+SSH-Schlüssel und Zwei-Faktor-Geheimnisse nach einer Wiederherstellung unlesbar.
+
 ## Betrieb
 
 | Aufgabe | Befehl |
 | --- | --- |
-| Status | `sudo -u nexora-api /opt/nexora/current/venv/bin/nexora-manage status` |
-| Konfiguration prüfen | `sudo -u nexora-api /opt/nexora/current/venv/bin/nexora-manage check-config` |
+| Status | `sudo nexora-manage status` |
+| Konfiguration prüfen | `sudo nexora-manage check-config` |
 | Logs | `journalctl -u nexora-api -u nexora-worker` |
 | Worker neu starten | `systemctl restart nexora-worker` |
 | Neustart | `systemctl restart nexora-api` |
-| Notfallzugang | `sudo -u nexora-api /opt/nexora/current/venv/bin/nexora-manage reset-password admin --disable-totp` |
+| Notfallzugang | `sudo nexora-manage reset-password admin --disable-totp` |
 
 Konfiguration: `/etc/nexora/nexora.toml` (enthält keine Geheimnisse).
 

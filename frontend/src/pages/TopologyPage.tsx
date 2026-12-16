@@ -94,7 +94,7 @@ function Map({ graph, onOpen }: { graph: Graph; onOpen: (node: Node) => void }) 
   }, [graph, onOpen]);
   return (
     <div className="flex flex-col gap-2">
-      <div ref={ref} role="img" aria-label="Topologie-Karte" className="h-[65vh] w-full rounded-xl border border-slate-200 dark:border-slate-800" />
+      <div ref={ref} role="img" aria-label="Topologie-Karte" className="relative h-[65vh] w-full rounded-xl border border-slate-200 dark:border-slate-800" />
       <div><Button variant="secondary" onClick={() => cy.current?.fit(undefined, 30)}>Ansicht einpassen</Button></div>
     </div>
   );

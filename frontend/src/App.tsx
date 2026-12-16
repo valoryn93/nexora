@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { Suspense, lazy, useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import { ApiError } from "./api/client";
 import { AuthProvider, ME_KEY, useAuth } from "./auth/AuthContext";
@@ -21,8 +21,10 @@ import { AccessPage, ServicesPage } from "./pages/AssetDocs";
 import ReportsPage from "./pages/ReportsPage";
 import ScanPage from "./pages/ScanPage";
 import SshPage from "./pages/SshPage";
-import TopologyPage from "./pages/TopologyPage";
 import UsersPage from "./pages/UsersPage";
+
+// Die Topologie bringt Cytoscape mit; sie wird erst beim Aufruf geladen.
+const TopologyPage = lazy(() => import("./pages/TopologyPage"));
 
 export function createQueryClient(): QueryClient {
   // Abgelaufene Sitzung: Benutzer zurücksetzen, die Routen leiten zur Anmeldung um.
@@ -103,7 +105,14 @@ export function AppRoutes() {
         <Route path="snmp" element={<SnmpPage />} />
         <Route path="clients" element={<ClientsPage />} />
         <Route path="scan" element={<ScanPage />} />
-        <Route path="topologie" element={<TopologyPage />} />
+        <Route
+          path="topologie"
+          element={
+            <Suspense fallback={<p className="text-sm">Wird geladen …</p>}>
+              <TopologyPage />
+            </Suspense>
+          }
+        />
         <Route path="dienste" element={<ServicesPage />} />
         <Route path="berichte" element={<ReportsPage />} />
         <Route path="zugaenge" element={<AccessPage />} />
