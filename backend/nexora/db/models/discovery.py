@@ -33,6 +33,7 @@ def _enum(cls: type[enum.Enum], name: str) -> Enum:
 class SourceKind(enum.StrEnum):
     PVE = "pve"
     PBS = "pbs"
+    OPNSENSE = "opnsense"
 
 
 class TlsMode(enum.StrEnum):

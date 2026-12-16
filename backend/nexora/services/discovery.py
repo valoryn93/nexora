@@ -22,7 +22,7 @@ from nexora.db.models import (
     TlsMode,
     User,
 )
-from nexora.discovery import pbs, pve
+from nexora.discovery import opnsense, pbs, pve
 from nexora.discovery.http import normalize_fingerprint, parse_base_url
 from nexora.discovery.model import Observation
 from nexora.discovery.reconcile import Reconciler
@@ -38,10 +38,16 @@ _TOKEN_ID_RE = re.compile(
 )
 # PVE: UUID; PBS: ebenfalls UUID. Großzügig, aber ohne Steuer- und Trennzeichen.
 _TOKEN_SECRET_RE = re.compile(r"^[A-Za-z0-9-]{16,128}$")
+# OPNsense: API-Key und -Secret sind Base64-artige Zeichenketten
+_OPN_KEY_RE = re.compile(r"^[A-Za-z0-9+/=]{20,200}$")
 
 
 def default_port(kind: SourceKind) -> int:
-    return pve.DEFAULT_PORT if kind == SourceKind.PVE else pbs.DEFAULT_PORT
+    return {
+        SourceKind.PVE: pve.DEFAULT_PORT,
+        SourceKind.PBS: pbs.DEFAULT_PORT,
+        SourceKind.OPNSENSE: opnsense.DEFAULT_PORT,
+    }[kind]
 
 
 def schedule_name(source_id: uuid.UUID) -> str:
@@ -62,13 +68,18 @@ def validate_settings(data: dict[str, Any], kind: SourceKind) -> dict[str, Any]:
         except ValueError as exc:
             raise ValidationFailed(str(exc)) from None
         result["base_url"] = endpoint.url
-    if "token_id" in result and not _TOKEN_ID_RE.match(result["token_id"] or ""):
+    id_re, secret_re = (
+        (_OPN_KEY_RE, _OPN_KEY_RE)
+        if kind == SourceKind.OPNSENSE
+        else (_TOKEN_ID_RE, _TOKEN_SECRET_RE)
+    )
+    if "token_id" in result and not id_re.match(result["token_id"] or ""):
         raise ValidationFailed(
-            "Die Token-ID hat das Format benutzer@realm!tokenname, z. B. nexora@pve!discovery."
+            "Der API-Key hat ein ungültiges Format."
+            if kind == SourceKind.OPNSENSE
+            else "Die Token-ID hat das Format benutzer@realm!tokenname, z. B. nexora@pve!discovery."
         )
-    if result.get("token_secret") is not None and not _TOKEN_SECRET_RE.match(
-        result["token_secret"]
-    ):
+    if result.get("token_secret") is not None and not secret_re.match(result["token_secret"]):
         raise ValidationFailed("Das Token-Geheimnis hat ein ungültiges Format.")
     if result.get("tls_fingerprint"):
         try:

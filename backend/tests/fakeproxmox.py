@@ -78,6 +78,8 @@ class FakeServer:
     accepted: set[str] = field(default_factory=set)
     requests: list[Request] = field(default_factory=list)
     chunked: bool = False
+    # False: Antwort ohne {"data": …}-Hülle (OPNsense)
+    wrap: bool = True
     delay: float = 0.0
     fingerprint: str = ""
     port: int = 0
@@ -124,12 +126,15 @@ class FakeServer:
         if self.delay:
             await asyncio.sleep(self.delay)
         path = target.split("?", 1)[0]
+        status: int
+        body: Any
         if auth not in self.accepted:
             status, body = 401, {"data": None, "message": "authentication failure"}
         elif target in self.errors or path in self.errors:
             status, body = self.errors.get(target) or self.errors[path]
         elif target in self.routes or path in self.routes:
-            status, body = 200, {"data": self.routes.get(target, self.routes.get(path))}
+            route_value = self.routes.get(target, self.routes.get(path))
+            status, body = 200, ({"data": route_value} if self.wrap else route_value)
         else:
             status, body = 404, {"data": None, "message": "no such path"}
         payload = json.dumps(body).encode()
@@ -282,3 +287,95 @@ def pve_auth() -> str:
 
 def pbs_auth() -> str:
     return f"PBSAPIToken={PBS_TOKEN_ID}:{PBS_SECRET}"
+
+
+# ------------------------------------------------------------------ OPNsense
+
+OPN_KEY = "w86XNZob/8Oq8aC5r0kbNarNtdpoQU781fyoeaOBQsBwkXUt"
+OPN_SECRET = "XeD26XVrJ5ilAc/EmglCRC+0j2e57tRsjHwFepOseySWLM53pJASeTA3"
+
+
+def opnsense_auth() -> str:
+    import base64
+
+    return "Basic " + base64.b64encode(f"{OPN_KEY}:{OPN_SECRET}".encode()).decode()
+
+
+def opnsense_routes() -> dict[str, Any]:
+    return {
+        "/api/core/firmware/info": {"product_version": "25.1.6", "product_name": "OPNsense"},
+        "/api/interfaces/overview/interfaces_info": {
+            "total": 4,
+            "rows": [
+                {
+                    "identifier": "lan",
+                    "description": "LAN",
+                    "device": "vtnet1",
+                    "macaddr": "bc:24:11:fe:00:01",
+                    "mtu": "1500",
+                    "ipv4": [{"ipaddr": "192.168.10.1", "subnetbits": 24}],
+                    "ipv6": [{"ipaddr": "fe80::1", "subnetbits": 64}],
+                },
+                {
+                    "identifier": "opt1",
+                    "description": "IoT",
+                    "device": "vlan0.20",
+                    "macaddr": "bc:24:11:fe:00:01",
+                    "vlan_tag": "20",
+                    "ipv4": [{"ipaddr": "192.168.20.1/24"}],
+                },
+                {
+                    "identifier": "wan",
+                    "description": "WAN",
+                    "device": "vtnet0",
+                    "macaddr": "bc:24:11:fe:00:00",
+                    "ipv4": [{"ipaddr": "100.64.1.2", "subnetbits": 30}],
+                },
+                {
+                    "identifier": "lo0",
+                    "description": "Loopback",
+                    "device": "lo0",
+                    "ipv4": [{"ipaddr": "127.0.0.1", "subnetbits": 8}],
+                },
+            ],
+        },
+        "/api/diagnostics/interface/get_arp": [
+            {
+                "mac": "bc:24:11:00:02:01",
+                "ip": "192.168.10.40",
+                "intf": "vtnet1",
+                "intf_description": "LAN",
+                "manufacturer": "Proxmox",
+                "hostname": "web01.lan",
+                "expired": False,
+            },
+            {
+                "mac": "a4:83:e7:11:22:33",
+                "ip": "192.168.20.55",
+                "intf": "vlan0.20",
+                "intf_description": "IoT",
+                "manufacturer": "Apple, Inc.",
+                "hostname": "",
+                "expired": False,
+            },
+            {"mac": "ff:ff:ff:ff:ff:ff", "ip": "192.168.10.255", "intf": "vtnet1"},
+        ],
+        "/api/dnsmasq/leases/search": {
+            "rows": [
+                {
+                    "address": "192.168.20.56",
+                    "hwaddr": "dc:a6:32:aa:bb:cc",
+                    "hostname": "pi-kamera",
+                    "if_descr": "IoT",
+                    "is_reserved": "1",
+                },
+                {
+                    "address": "192.168.20.55",
+                    "hwaddr": "a4:83:e7:11:22:33",
+                    "hostname": "iphone-anna",
+                    "if_descr": "IoT",
+                },
+            ],
+            "total": 2,
+        },
+    }

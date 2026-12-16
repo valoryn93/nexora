@@ -51,6 +51,28 @@ class BackupState(BaseModel):
     locations: list[str] = Field(default_factory=list)
 
 
+class ObservedNetwork(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cidr: str
+    name: str = Field(max_length=100)
+    vlan_id: int | None = None
+    gateway: str | None = None
+
+
+class ObservedClient(BaseModel):
+    """Gerät aus DHCP-Lease oder ARP-Tabelle."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mac: str
+    address: str | None = None
+    hostname: str | None = Field(default=None, max_length=253)
+    vendor: str | None = Field(default=None, max_length=200)
+    interface: str | None = Field(default=None, max_length=100)
+    seen_via: str  # dhcp-static, dhcp-dynamic, arp
+
+
 class CollectionResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -62,3 +84,6 @@ class CollectionResult(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     # Nur PBS: Sicherungsstand je Gast, Schlüssel "vm:101" bzw. "lxc:101"
     backups: dict[str, BackupState] | None = None
+    # Nur OPNsense: Netze aus den Schnittstellen und Geräte aus DHCP/ARP
+    networks: list[ObservedNetwork] | None = None
+    clients: list[ObservedClient] | None = None

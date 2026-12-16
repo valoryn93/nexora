@@ -3,20 +3,21 @@
 Selbst gehostete Plattform, die das Homelab weitgehend automatisch dokumentiert
 und in einer späteren Ausbaustufe Wartung und Updates steuert.
 
-**Stand:** Version 0.5.0 – Phase 5 (SSH-Discovery für Debian-Systeme).
+**Stand:** Version 0.6.0 – Phase 6 (OPNsense, SNMP/LLDP, Netzwerk-Clients).
 Verfügbar sind Anmeldung mit optionaler Zwei-Faktor-Anmeldung, Benutzer- und
 Rechteverwaltung, Audit-Log, Assets, Schnittstellen, IP-Adressen und Netze mit
 Änderungshistorie, die Job-Engine mit Worker-Dienst sowie die automatische
 Erfassung von Proxmox-Knoten, VMs, Containern und dem Sicherungsstand aus dem PBS
-sowie Pakete, Updates, Dienste, Ports und Docker-Container per SSH.
+sowie Pakete, Updates, Dienste, Ports und Docker-Container per SSH, Netzwerkgeräte
+per SNMP mit LLDP und MAC-Tabellen und Netze, DHCP-Leases und ARP aus der OPNsense.
 
 ## Installation (Debian 13, amd64)
 
 Empfohlen ist ein unprivilegierter LXC mit 2 vCPU, 2 GB RAM und 16 GB Disk.
 
 ```bash
-unzip nexora-0.5.0.zip
-cd nexora-0.5.0
+unzip nexora-0.6.0.zip
+cd nexora-0.6.0
 sudo ./install.sh
 ```
 
@@ -69,6 +70,27 @@ und bestätigen.
    primäre IP; abweichend lässt sie sich am Asset im Reiter „System“ setzen.
 4. **Abfragen**: Beim ersten Kontakt zeigt Nexora den Hostkey. Mit der Ausgabe
    des Setup-Skripts vergleichen und bestätigen, danach erneut abfragen.
+
+## OPNsense anbinden
+
+1. In der OPNsense unter *System → Zugang → Benutzer* einen Benutzer `nexora`
+   anlegen und nur lesende Rechte vergeben: Schnittstellenübersicht,
+   ARP-Tabelle, DHCP-Leases des verwendeten Dienstes und optional Firmware
+   (für die Versionsanzeige). Beim Benutzer einen API-Schlüssel erzeugen.
+2. In Nexora unter **Discovery → Quelle hinzufügen** die Art *OPNsense* wählen,
+   Adresse eintragen, Zertifikat prüfen und bestätigen, API-Key und -Secret
+   eintragen.
+3. Nach der ersten Abfrage: fehlende Netze sind angelegt, die Firewall steht in
+   der Freigabeliste, unbekannte Geräte unter **Clients**.
+
+## SNMP einrichten
+
+1. Unter **SNMP** ein Profil anlegen (empfohlen v3 mit SHA-256 und AES).
+2. **Gerät hinzufügen**: IP-Adresse, Profil, *Abfragen*, Name und Typ prüfen,
+   *Hinzufügen und abfragen*. Vorhandene Assets lassen sich in der Liste per
+   Mehrfachauswahl mit einem Profil einschalten.
+3. LLDP-Nachbarn, die noch kein Asset sind, schlägt Nexora unter *Per LLDP
+   entdeckt* zum Hinzufügen vor.
 
 **Master-Schlüssel sichern:** `/etc/nexora/secrets/master.key` verschlüsselt
 gespeicherte Geheimnisse (z. B. Zwei-Faktor-Schlüssel). Bitte getrennt von

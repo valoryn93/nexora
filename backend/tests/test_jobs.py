@@ -456,6 +456,7 @@ async def test_job_api(app: FastAPI, client: AsyncClient, worker: Worker) -> Non
         "wartung.sitzungen",
         "wartung.jobs",
         "ssh.alle",
+        "snmp.alle",
     }
     summary = (await client.get("/api/v1/system/summary")).json()
     assert summary["networks"] == 0

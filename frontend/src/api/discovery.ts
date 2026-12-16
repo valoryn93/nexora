@@ -1,7 +1,7 @@
 /** Typen, Beschriftungen und Hilfstexte für die Discovery (Proxmox VE, PBS). */
 import type { AssetRef } from "./inventory";
 
-export type SourceKind = "pve" | "pbs";
+export type SourceKind = "pve" | "pbs" | "opnsense";
 export type TlsMode = "pinned" | "system_ca";
 export type RunStatus = "succeeded" | "partial" | "failed";
 export type CandidateStatus = "pending" | "ignored";
@@ -9,9 +9,10 @@ export type CandidateStatus = "pending" | "ignored";
 export const SOURCE_KIND_LABEL: Record<SourceKind, string> = {
   pve: "Proxmox VE",
   pbs: "Proxmox Backup Server",
+  opnsense: "OPNsense",
 };
 
-export const DEFAULT_PORT: Record<SourceKind, number> = { pve: 8006, pbs: 8007 };
+export const DEFAULT_PORT: Record<SourceKind, number> = { pve: 8006, pbs: 8007, opnsense: 443 };
 
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   succeeded: "Erfolgreich",
@@ -24,6 +25,7 @@ export const CANDIDATE_TYPE_LABEL: Record<string, string> = {
   vm: "Virtuelle Maschine",
   lxc: "LXC-Container",
   pbs: "Proxmox Backup Server",
+  firewall: "Firewall",
 };
 
 export type Source = {
@@ -117,6 +119,17 @@ export function formatBytes(value: number | null | undefined): string {
 
 /** Befehle zum Anlegen eines reinen Lese-Tokens (auf dem Host als root auszuführen). */
 export function tokenCommands(kind: SourceKind): string {
+  if (kind === "opnsense") {
+    return [
+      "System → Zugang → Benutzer: Benutzer „nexora“ anlegen (Anmeldung an der Oberfläche nicht nötig)",
+      "Effektive Rechte nur lesend vergeben:",
+      "  • Status: Schnittstellenübersicht (Interfaces: Overview)",
+      "  • Diagnose: ARP-Tabelle",
+      "  • DHCP-Leases des verwendeten Dienstes (Dnsmasq, Kea oder ISC)",
+      "  • optional: System: Firmware (nur für die Versionsanzeige)",
+      "Beim Benutzer unter „API-Schlüssel“ einen Schlüssel erzeugen; die Datei enthält key und secret.",
+    ].join("\n");
+  }
   if (kind === "pve") {
     return [
       "pveum user add nexora@pve --comment 'Nexora Discovery (nur lesend)'",
@@ -134,6 +147,7 @@ export function tokenCommands(kind: SourceKind): string {
 }
 
 export function fingerprintCommand(kind: SourceKind): string {
+  if (kind === "opnsense") return "openssl x509 -in /var/etc/cert.pem -noout -fingerprint -sha256";
   return kind === "pve"
     ? "openssl x509 -in /etc/pve/local/pve-ssl.pem -noout -fingerprint -sha256"
     : "proxmox-backup-manager cert info | grep -i fingerprint";

@@ -24,6 +24,7 @@ from nexora.db.models.inventory import (
     RecordSource,
 )
 from nexora.db.models.jobs import Job, JobLog, JobSchedule, JobStatus, WorkerHeartbeat
+from nexora.db.models.netdev import InterfaceLink, NetworkClient, SnmpProfile, SnmpTarget
 from nexora.db.models.ssh import AssetPackage, SshIdentity, SshTarget
 
 __all__ = [
@@ -42,17 +43,21 @@ __all__ = [
     "DiscoverySource",
     "IdentityKind",
     "Interface",
+    "InterfaceLink",
     "IpAddress",
     "Job",
     "JobLog",
     "JobSchedule",
     "JobStatus",
     "Network",
+    "NetworkClient",
     "RecordSource",
     "RecoveryCode",
     "Role",
     "RunStatus",
     "Secret",
+    "SnmpProfile",
+    "SnmpTarget",
     "SourceKind",
     "SshIdentity",
     "SshTarget",

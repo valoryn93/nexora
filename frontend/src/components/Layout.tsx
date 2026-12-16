@@ -89,6 +89,12 @@ export default function Layout() {
         <NavLink to="/ssh" className={navClass}>
           SSH
         </NavLink>
+        <NavLink to="/snmp" className={navClass}>
+          SNMP
+        </NavLink>
+        <NavLink to="/clients" className={navClass}>
+          Clients
+        </NavLink>
         <NavLink to="/jobs" className={navClass}>
           Jobs
         </NavLink>

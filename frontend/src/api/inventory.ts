@@ -213,6 +213,7 @@ export type Summary = {
   missing_assets: number;
   pending_candidates: number;
   failed_sources: number;
+  unknown_clients: number;
 };
 
 export function formatValue(value: unknown): string {

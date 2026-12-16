@@ -127,6 +127,12 @@ class SshSettings(_Section):
     install_conf: Path = Path("/etc/nexora/install.conf")
 
 
+class SnmpSettings(_Section):
+    # Zeitlimit je SNMP-Anfrage (UDP) und Anzahl Wiederholungen
+    timeout_seconds: float = Field(default=3.0, ge=0.5, le=30)
+    retries: int = Field(default=1, ge=0, le=5)
+
+
 class LoggingSettings(_Section):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     format: Literal["json", "text"] = "json"
@@ -147,6 +153,7 @@ class Settings(BaseSettings):
     jobs: JobSettings = JobSettings()
     discovery: DiscoverySettings = DiscoverySettings()
     ssh: SshSettings = SshSettings()
+    snmp: SnmpSettings = SnmpSettings()
     logging: LoggingSettings = LoggingSettings()
 
     @classmethod

@@ -59,4 +59,4 @@ def all_specs() -> list[JobSpec]:
 
 def _load_builtin() -> None:
     # Import registriert die eingebauten Job-Arten (einmalig).
-    from nexora.jobs import discovery, maintenance, ssh  # noqa: F401
+    from nexora.jobs import discovery, maintenance, snmp, ssh  # noqa: F401

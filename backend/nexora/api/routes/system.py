@@ -26,6 +26,7 @@ from nexora.db.models import (
     JobSchedule,
     JobStatus,
     Network,
+    NetworkClient,
 )
 from nexora.jobs import registry
 from nexora.jobs.worker import oldest_queued_age_seconds, worker_status_query
@@ -129,6 +130,11 @@ async def summary(request: Request, _: UserPrincipal, db: Db) -> InventorySummar
             db,
             DiscoverySource,
             DiscoverySource.enabled.is_(True) & (DiscoverySource.last_status == "failed"),
+        ),
+        unknown_clients=await _count(
+            db,
+            NetworkClient,
+            NetworkClient.asset_id.is_(None) & NetworkClient.ignored.is_(False),
         ),
     )
 

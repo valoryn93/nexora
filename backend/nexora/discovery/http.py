@@ -283,7 +283,9 @@ class ApiClient:
         timeout: float,
         max_response_bytes: int,
         allow_loopback: bool = False,
+        path_prefix: str = "/api2/json/",
     ) -> None:
+        self._prefix = path_prefix
         try:
             self.endpoint = parse_base_url(base_url, default_port)
         except ValueError as exc:
@@ -295,10 +297,12 @@ class ApiClient:
         self._allow_loopback = allow_loopback
         self._address: str | None = None
 
-    async def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        """Liefert das Feld ``data`` der JSON-Antwort."""
-        if not path.startswith("/api2/json/"):
-            raise ValueError("Pfad muss mit /api2/json/ beginnen")
+    async def get(
+        self, path: str, params: dict[str, Any] | None = None, *, raw: bool = False
+    ) -> Any:
+        """Liefert das Feld ``data`` der JSON-Antwort (``raw``: die ganze Antwort)."""
+        if not path.startswith(self._prefix) or ".." in path:
+            raise ValueError(f"Pfad muss mit {self._prefix} beginnen")
         if self._address is None:
             self._address = await resolve(self.endpoint, allow_loopback=self._allow_loopback)
         target = quote(path, safe="/-_.~")
@@ -321,6 +325,8 @@ class ApiClient:
             decoded = json.loads(body)
         except ValueError:
             raise DiscoveryError(f"Ungültige JSON-Antwort bei {path}.") from None
+        if raw:
+            return decoded
         if not isinstance(decoded, dict) or "data" not in decoded:
             raise DiscoveryError(f"Unerwartete Antwort bei {path}.")
         return decoded["data"]

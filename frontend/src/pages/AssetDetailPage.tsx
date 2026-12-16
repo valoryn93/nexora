@@ -14,7 +14,7 @@ import {
 import { formatBytes, isBackup } from "../api/discovery";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, DetailRow, Field, formatDateTime } from "../components/ui";
-import { NetworkCard, SshCard, SystemTab } from "./AssetSystem";
+import { LinksCard, NetworkCard, SnmpCard, SshCard, SystemTab } from "./AssetSystem";
 import { statusTone } from "./AssetsPage";
 
 const SSH_TYPES = ["pve_node", "pbs", "lxc", "vm", "server", "nas", "other"];
@@ -382,6 +382,8 @@ export default function AssetDetailPage() {
       {tab === "system" && (
         <>
           <SystemTab detail={detail.data} />
+          <LinksCard assetId={a.id} />
+          <SnmpCard assetId={a.id} admin={admin} />
           {SSH_TYPES.includes(a.asset_type) && <SshCard assetId={a.id} admin={admin} />}
         </>
       )}

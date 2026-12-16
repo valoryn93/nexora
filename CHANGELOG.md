@@ -2,6 +2,19 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
+Version 0.6.0 – 16.12.2026
+- Added: OPNsense als Discovery-Quelle (API, nur lesend, Zertifikat festgelegt wie bei Proxmox): Firewall mit Schnittstellen, VLANs und Adressen; DHCP-Leases (Dnsmasq, Kea oder ISC) und ARP-Tabelle.
+- Added: Netze aus den OPNsense-Schnittstellen werden automatisch angelegt und aktuell gehalten (Name, VLAN, Gateway); von Hand angelegte Netze bleiben unberührt, von Hand geänderte Felder werden gesperrt.
+- Added: Liste „Netzwerk-Clients“ mit unbekannten Geräten aus DHCP und ARP (IP, MAC, Hostname, Hersteller, zuletzt gesehen); Übernahme als Asset per Mehrfachauswahl samt MAC und IP, Ignorieren und Wiederherstellen; Einträge entfallen nach 30 Tagen ohne Kontakt.
+- Added: SNMP v2c und v3 (SHA/SHA-256/SHA-512, AES/AES-256) mit wiederverwendbaren Profilen; Zugangsdaten verschlüsselt.
+- Added: Netzwerkgeräte per SNMP: Systemdaten, Ports mit Status und Geschwindigkeit, Port-VLAN, VLAN-Namen, IP-Adressen, MAC-Adresstabelle (BRIDGE- und Q-BRIDGE-MIB) und LLDP-Nachbarn.
+- Added: „Gerät hinzufügen“ per IP (fragt sysName und Beschreibung ab und schlägt den Typ vor), Einschalten vorhandener Assets per Mehrfachauswahl, Zeitplan für alle Geräte (Standard stündlich).
+- Added: Verbindungen zwischen Geräten: LLDP-Nachbarn und per MAC-Tabelle erkannte Endgeräte je Switch-Port, mit Zuordnung zu Assets; Anzeige am Switch und am angeschlossenen Gerät. Uplink-Ports werden nicht als Anschluss gewertet.
+- Added: LLDP-Nachbarn mit Managementadresse, die noch kein Asset sind, erscheinen als Vorschlag zum Hinzufügen.
+- Added: Migration 0006 (SNMP-Profile und -Ziele, Verbindungen, Netzwerk-Clients, Herkunft und gesperrte Felder bei Netzen, Quellenart opnsense).
+- Changed: Übersicht weist auf unbekannte Geräte im Netz hin.
+- Security: SNMP-Ziele unterliegen derselben Adressprüfung wie API- und SSH-Ziele; nur GET/GETBULK; Obergrenze für Tabellenzeilen; Zugangsdaten nie in API-Antworten oder Audit-Log.
+
 Version 0.5.0 – 16.12.2026
 - Added: SSH-Discovery für Debian-Systeme (Proxmox-Host, PBS, Container, VMs, Server) über das Lesekonto nexora-ro: Betriebssystem, Kernel, CPU, RAM, Pakete mit verfügbaren Updates (Sicherheitsupdates gekennzeichnet), Dienste mit Zustand und Autostart, offene Ports, Netzwerk, Gateway und DNS-Server.
 - Added: nexora-helper (nur lesend, per sudo genau „nexora-helper inventory“): offene Ports mit Prozess, Docker-Container und Compose-Projekte.

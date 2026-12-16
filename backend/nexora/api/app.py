@@ -14,10 +14,12 @@ from nexora.api.routes import (
     assets,
     audit,
     auth,
+    clients,
     discovery,
     health,
     jobs,
     networks,
+    snmp,
     ssh,
     system,
     users,
@@ -75,7 +77,20 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.auth = AuthService(settings.security, store)
 
     register_error_handlers(app)
-    for module in (health, auth, users, audit, system, assets, networks, jobs, discovery, ssh):
+    for module in (
+        health,
+        auth,
+        users,
+        audit,
+        system,
+        assets,
+        networks,
+        jobs,
+        discovery,
+        ssh,
+        clients,
+        snmp,
+    ):
         app.include_router(module.router, prefix=API_PREFIX)
 
     # Reihenfolge: zuletzt hinzugefügt = äußerste Schicht.

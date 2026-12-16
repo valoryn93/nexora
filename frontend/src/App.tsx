@@ -15,6 +15,8 @@ import ChangePasswordPage from "./pages/ChangePasswordPage";
 import DashboardPage from "./pages/DashboardPage";
 import { CandidatesPage, SourceFormPage, SourcesPage } from "./pages/DiscoveryPage";
 import LoginPage from "./pages/LoginPage";
+import ClientsPage from "./pages/ClientsPage";
+import SnmpPage from "./pages/SnmpPage";
 import SshPage from "./pages/SshPage";
 import UsersPage from "./pages/UsersPage";
 
@@ -94,6 +96,8 @@ export function AppRoutes() {
         <Route path="discovery/neu" element={<RequireAdmin><SourceFormPage /></RequireAdmin>} />
         <Route path="discovery/:id/bearbeiten" element={<RequireAdmin><SourceFormPage /></RequireAdmin>} />
         <Route path="ssh" element={<SshPage />} />
+        <Route path="snmp" element={<SnmpPage />} />
+        <Route path="clients" element={<ClientsPage />} />
         <Route path="jobs" element={<JobsPage />} />
         <Route path="jobs/:id" element={<JobDetailPage />} />
         <Route

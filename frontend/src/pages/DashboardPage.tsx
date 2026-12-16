@@ -117,6 +117,13 @@ export default function DashboardPage() {
           </Link>
         </Alert>
       )}
+      {summary.data && summary.data.unknown_clients > 0 && (
+        <Alert kind="info">
+          <Link to="/clients" className="underline">
+            {summary.data.unknown_clients} unbekannte(s) Gerät(e) im Netz (DHCP/ARP).
+          </Link>
+        </Alert>
+      )}
       {summary.data && summary.data.missing_assets > 0 && (
         <Alert kind="info">
           <Link to="/assets?status=missing" className="underline">

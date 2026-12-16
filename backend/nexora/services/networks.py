@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexora.core.errors import ConflictError, NotFoundError, ValidationFailed, VersionConflict
-from nexora.db.models import Network, User
+from nexora.db.models import Network, RecordSource, User
 from nexora.services import history
 
 NetworkLike = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -148,6 +148,9 @@ async def update_network(
     diff = history.apply_changes(network, data)
     if not diff:
         return network
+    if network.source == RecordSource.DISCOVERY:
+        # Von Hand geändert: die Discovery überschreibt diese Felder nicht mehr
+        network.locked_fields = sorted(set(network.locked_fields) | set(diff))
     network.version += 1
     try:
         await db.flush()

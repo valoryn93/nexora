@@ -101,6 +101,13 @@ class Network(Base):
     dns_servers: Mapped[list[str]] = mapped_column(ARRAY(INET), nullable=False, server_default="{}")
     purpose: Mapped[str | None] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[RecordSource] = mapped_column(
+        _enum(RecordSource, "record_source"), nullable=False, server_default="manual"
+    )
+    # Von Hand geänderte Felder; die Discovery überschreibt sie nie.
+    locked_fields: Mapped[list[str]] = mapped_column(
+        ARRAY(String(50)), nullable=False, server_default="{}"
+    )
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")

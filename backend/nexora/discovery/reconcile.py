@@ -19,9 +19,10 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select, true
+from sqlalchemy import delete, false, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexora.core import clock
@@ -37,10 +38,18 @@ from nexora.db.models import (
     IdentityKind,
     Interface,
     IpAddress,
+    Network,
+    NetworkClient,
     RecordSource,
     User,
 )
-from nexora.discovery.model import BackupState, CollectionResult, Observation
+from nexora.discovery.model import (
+    BackupState,
+    CollectionResult,
+    Observation,
+    ObservedClient,
+    ObservedNetwork,
+)
 from nexora.services import history
 from nexora.services.networks import reassign_addresses
 
@@ -60,6 +69,9 @@ VOLATILE_FACTS = frozenset(
         "system.upgradable_count",
         "system.security_updates",
         "docker.containers",
+        "opnsense.interfaces",
+        "snmp.uptime_seconds",
+        "snmp.ports",
     }
 )
 # Eigenschaften, für die eine Quellenart zuständig ist (nur diese entfernt sie wieder)
@@ -67,7 +79,10 @@ OWNED_FACT_PREFIXES: dict[str, tuple[str, ...]] = {
     "pve": ("pve.", "os.", "cpu.", "memory.", "disk."),
     "pbs": ("pbs.",),
     "ssh": ("system.", "docker.", "network."),
+    "opnsense": ("opnsense.",),
+    "snmp": ("snmp.",),
 }
+CLIENT_RETENTION_DAYS = 30
 _GUEST_KEY = re.compile(r"^pve:[^:]+:(vm|lxc):(\d+)$")
 
 
@@ -85,6 +100,9 @@ class Summary:
     missing: int = 0
     recovered: int = 0
     backups: int = 0
+    networks_created: int = 0
+    networks_updated: int = 0
+    clients_unknown: int = 0
     warnings: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
@@ -97,6 +115,9 @@ class Summary:
             "missing": self.missing,
             "recovered": self.recovered,
             "backups": self.backups,
+            "networks_created": self.networks_created,
+            "networks_updated": self.networks_updated,
+            "clients_unknown": self.clients_unknown,
             "warnings": self.warnings[:50],
         }
 
@@ -238,6 +259,10 @@ class Reconciler:
             summary.backups = await self._apply_backups(
                 result.backups, complete=result.complete, summary=summary
             )
+        if result.networks is not None:
+            await self.sync_networks(result.networks, summary)
+        if result.clients is not None:
+            summary.clients_unknown = await self.sync_clients(source, result.clients)
         await reassign_addresses(self.db)
         summary.candidates_pending = (
             await self.db.execute(
@@ -426,14 +451,14 @@ class Reconciler:
         identities = [k for k, v in (await self.external_keys()).items() if v == asset.id]
         # Ein PBS, das als Gast läuft, beschreibt die PVE-Quelle; PBS liefert nur Eigenschaften.
         # Ebenso SSH: Name, Netz und Einordnung kommen dann aus Proxmox.
-        secondary = kind in ("pbs", "ssh") and any(
-            _source_kind(k) in ("pve", "pbs") for k in identities if k != obs.external_key
+        secondary = kind in ("pbs", "ssh", "snmp") and any(
+            k != obs.external_key for k in identities
         )
 
         changes: dict[str, Any] = {}
         if not secondary:
-            # SSH ändert den Namen nicht (von Hand oder aus Proxmox vergeben)
-            wanted: dict[str, Any] = {} if kind == "ssh" else {"name": obs.name}
+            # SSH und SNMP ändern den Namen nicht (von Hand oder aus einer Quelle vergeben)
+            wanted: dict[str, Any] = {} if kind in ("ssh", "snmp") else {"name": obs.name}
             if obs.hostname and await self._hostname_free(asset, obs.hostname):
                 wanted["hostname"] = obs.hostname
             if obs.parent_key:
@@ -721,6 +746,118 @@ class Reconciler:
                     )
                     changed = True
         return changed
+
+    # -------------------------------------------------------------- Netze und Clients
+
+    async def sync_networks(self, networks: list[ObservedNetwork], summary: Summary) -> None:
+        """Legt fehlende Netze an und hält von der Discovery angelegte aktuell.
+
+        Von Hand angelegte Netze bleiben unberührt; an Discovery-Netzen gelten
+        von Hand geänderte Felder (``locked_fields``) als gesperrt.
+        """
+        for observed in networks:
+            cidr = str(ipaddress.ip_network(observed.cidr, strict=False))
+            network = (
+                await self.db.execute(select(Network).where(Network.cidr == cidr).with_for_update())
+            ).scalar_one_or_none()
+            values: dict[str, Any] = {
+                "name": observed.name,
+                "vlan_id": observed.vlan_id,
+                "gateway": observed.gateway,
+            }
+            if network is None:
+                network = Network(cidr=cidr, source=DISCOVERY, locked_fields=[], **values)
+                self.db.add(network)
+                await self.db.flush()
+                await history.record(
+                    self.db,
+                    object_type="network",
+                    object_id=network.id,
+                    action="created",
+                    changes={"cidr": cidr} | {k: v for k, v in values.items() if v is not None},
+                    actor=self.actor,
+                    source=DISCOVERY,
+                )
+                summary.networks_created += 1
+                await self.log(f"Netz angelegt: {observed.name} ({cidr})", "info")
+                continue
+            if network.source != DISCOVERY:
+                continue
+            wanted = {k: v for k, v in values.items() if k not in network.locked_fields}
+            diff = history.apply_changes(network, wanted)
+            if diff:
+                network.version += 1
+                await history.record(
+                    self.db,
+                    object_type="network",
+                    object_id=network.id,
+                    action="updated",
+                    changes=diff,
+                    actor=self.actor,
+                    source=DISCOVERY,
+                )
+                summary.networks_updated += 1
+        await self.db.flush()
+
+    async def sync_clients(self, source: DiscoverySource, clients: list[ObservedClient]) -> int:
+        """Aktualisiert die Liste der Netzwerk-Clients; liefert die Zahl unbekannter Geräte."""
+        now = clock.utcnow()
+        owners = {
+            value: asset_id
+            for value, asset_id in (
+                await self.db.execute(
+                    select(AssetIdentity.value, AssetIdentity.asset_id).where(
+                        AssetIdentity.kind == IdentityKind.MAC
+                    )
+                )
+            ).all()
+        }
+        existing = {
+            str(c.mac): c
+            for c in (
+                await self.db.execute(
+                    select(NetworkClient).where(
+                        NetworkClient.mac.in_([c.mac for c in clients]) if clients else false()
+                    )
+                )
+            ).scalars()
+        }
+        for observed in clients:
+            row = existing.get(observed.mac)
+            if row is None:
+                row = NetworkClient(mac=observed.mac, first_seen_at=now, seen_via=observed.seen_via)
+                self.db.add(row)
+            row.address = observed.address or row.address
+            row.hostname = observed.hostname or row.hostname
+            row.vendor = observed.vendor or row.vendor
+            row.interface = observed.interface or row.interface
+            row.seen_via = observed.seen_via
+            row.source_id = source.id
+            row.asset_id = owners.get(observed.mac)
+            row.last_seen_at = now
+        await self.db.flush()
+        # Zuordnung auch für Clients, die diesmal nicht gesehen wurden (Asset neu angelegt)
+        for row in (
+            await self.db.execute(select(NetworkClient).where(NetworkClient.asset_id.is_(None)))
+        ).scalars():
+            owner = owners.get(str(row.mac))
+            if owner is not None:
+                row.asset_id = owner
+        await self.db.execute(
+            delete(NetworkClient).where(
+                NetworkClient.last_seen_at < now - timedelta(days=CLIENT_RETENTION_DAYS)
+            )
+        )
+        await self.db.flush()
+        return int(
+            (
+                await self.db.execute(
+                    select(func.count())
+                    .select_from(NetworkClient)
+                    .where(NetworkClient.asset_id.is_(None), NetworkClient.ignored.is_(False))
+                )
+            ).scalar_one()
+        )
 
     # -------------------------------------------------------------- Sicherungen
 

@@ -200,7 +200,10 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
     setForm((f) => ({
       ...f,
       kind,
-      token_id: f.token_id === `nexora@${f.kind}!discovery` ? `nexora@${kind}!discovery` : f.token_id,
+      token_id:
+        kind === "opnsense"
+          ? f.token_id.includes("@") ? "" : f.token_id
+          : f.token_id === `nexora@${f.kind}!discovery` || f.token_id === "" ? `nexora@${kind}!discovery` : f.token_id,
     }));
     setProbe(null);
     setConfirmed(false);
@@ -267,6 +270,7 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
           <Select label="Art" value={form.kind} disabled={!!existing} onChange={(e) => changeKind(e.target.value as SourceKind)}>
             <option value="pve">{SOURCE_KIND_LABEL.pve}</option>
             <option value="pbs">{SOURCE_KIND_LABEL.pbs}</option>
+            <option value="opnsense">{SOURCE_KIND_LABEL.opnsense}</option>
           </Select>
           <Field label="Name" value={form.name} onChange={(e) => set("name", e.target.value)} required maxLength={100} />
           <Field
@@ -337,9 +341,16 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
 
       <Card title="API-Token (nur lesend)">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Token-ID" value={form.token_id} onChange={(e) => set("token_id", e.target.value)} hint="Format benutzer@realm!tokenname" autoComplete="off" required />
           <Field
-            label="Token-Geheimnis"
+            label={form.kind === "opnsense" ? "API-Key" : "Token-ID"}
+            value={form.token_id}
+            onChange={(e) => set("token_id", e.target.value)}
+            hint={form.kind === "opnsense" ? "Wert „key“ aus der Schlüsseldatei" : "Format benutzer@realm!tokenname"}
+            autoComplete="off"
+            required
+          />
+          <Field
+            label={form.kind === "opnsense" ? "API-Secret" : "Token-Geheimnis"}
             type="password"
             value={form.token_secret}
             onChange={(e) => set("token_secret", e.target.value)}
@@ -350,9 +361,18 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
         </div>
         <details className="mt-4 text-sm">
           <summary className="cursor-pointer font-medium">So legen Sie das Token an</summary>
-          <p className="mt-2">Auf dem {SOURCE_KIND_LABEL[form.kind]} als root ausführen. Das angezeigte Geheimnis hier eintragen:</p>
+          <p className="mt-2">
+            {form.kind === "opnsense"
+              ? "In der Oberfläche der OPNsense:"
+              : `Auf dem ${SOURCE_KIND_LABEL[form.kind]} als root ausführen. Das angezeigte Geheimnis hier eintragen:`}
+          </p>
           <pre className="mt-2 overflow-x-auto rounded bg-slate-100 p-2 font-mono text-xs dark:bg-slate-900">{tokenCommands(form.kind)}</pre>
-          {form.kind === "pve" ? (
+          {form.kind === "opnsense" ? (
+            <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
+              Die Bezeichnungen der Rechte unterscheiden sich je nach OPNsense-Version. Fehlt ein Recht, zeigt die Abfrage
+              einen Hinweis, welcher Bereich nicht lesbar war. Nexora ändert an der OPNsense nichts.
+            </p>
+          ) : form.kind === "pve" ? (
             <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
               Die Rolle PVEAuditor erlaubt nur Lesen. Für IP-Adressen von VMs über den Gast-Agent ist zusätzlich das Recht
               VM.GuestAgent.Audit (PVE 9) bzw. VM.Monitor (PVE 8) nötig; ohne dieses Recht fehlen nur die VM-Adressen.

@@ -385,6 +385,8 @@ class NetworkOut(BaseModel):
     dns_servers: list[str]
     purpose: str | None
     description: str | None
+    source: RecordSource
+    locked_fields: list[str]
     address_count: int
     capacity: int
     version: int
@@ -404,6 +406,8 @@ class NetworkOut(BaseModel):
             cidr=str(n.cidr),
             gateway=str(n.gateway) if n.gateway is not None else None,
             dns_servers=[str(d) for d in n.dns_servers or []],
+            source=n.source,
+            locked_fields=list(n.locked_fields or []),
             purpose=n.purpose,
             description=n.description,
             address_count=address_count,
@@ -521,3 +525,4 @@ class InventorySummaryOut(BaseModel):
     missing_assets: int = 0
     pending_candidates: int = 0
     failed_sources: int = 0
+    unknown_clients: int = 0

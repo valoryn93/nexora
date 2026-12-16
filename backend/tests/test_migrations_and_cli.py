@@ -25,7 +25,7 @@ def _fetch(dsn: str, sql: str) -> list[asyncpg.Record]:
     return asyncio.run(_run())
 
 
-HEAD = "0005_ssh"
+HEAD = "0006_netdev"
 
 
 def test_upgrade_downgrade_upgrade(fresh_db: str) -> None:

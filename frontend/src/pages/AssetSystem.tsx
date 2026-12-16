@@ -14,6 +14,7 @@ import {
   type Service,
   type Target,
 } from "../api/ssh";
+import { SNMP_STATUS_LABEL, snmpTone, type Link as Link_, type SnmpTarget } from "../api/netdev";
 import { Alert, Badge, Button, Card, DetailRow, Field, formatDateTime } from "../components/ui";
 
 function facts(detail: AssetDetail): Record<string, unknown> {
@@ -105,6 +106,130 @@ function Packages({ assetId }: { assetId: string }) {
   );
 }
 
+type SnmpPort = { name: string; alias: string | null; admin: string; oper: string; speed_mbps: number | null };
+
+function formatUptime(seconds: unknown): string {
+  if (typeof seconds !== "number") return "–";
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  return days > 0 ? `${days} Tage, ${hours} h` : `${hours} h`;
+}
+
+function SnmpInfo({ facts: f, ports }: { facts: Record<string, unknown>; ports: SnmpPort[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? ports : ports.filter((p) => p.oper === "up");
+  const vlans = (typeof f["snmp.vlans"] === "object" && f["snmp.vlans"]) ? Object.entries(f["snmp.vlans"] as Record<string, string>) : [];
+  return (
+    <>
+      <Card title="Gerät (SNMP)">
+        <dl className="divide-y divide-slate-200 dark:divide-slate-800">
+          <DetailRow label="Beschreibung">{String(f["snmp.sys_descr"] ?? "–")}</DetailRow>
+          <DetailRow label="Name">{String(f["snmp.sys_name"] ?? "–")}</DetailRow>
+          <DetailRow label="Standort">{String(f["snmp.location"] ?? "–")}</DetailRow>
+          <DetailRow label="Laufzeit">{formatUptime(f["snmp.uptime_seconds"])}</DetailRow>
+          {vlans.length > 0 && <DetailRow label="VLANs">{vlans.map(([id, name]) => `${id} ${name}`).join(", ")}</DetailRow>}
+        </dl>
+      </Card>
+      {ports.length > 0 && (
+        <Card
+          title={`Ports (${ports.filter((p) => p.oper === "up").length} von ${ports.length} aktiv)`}
+          actions={
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="h-4 w-4" checked={all} onChange={(e) => setAll(e.target.checked)} />
+              Alle Ports
+            </label>
+          }
+        >
+          <ul className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
+            {shown.map((p) => (
+              <li key={p.name} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                <span><span className="font-mono">{p.name}</span>{p.alias && <span className="ml-2 text-xs text-slate-600 dark:text-slate-400">{p.alias}</span>}</span>
+                <span className="flex gap-1">
+                  {p.speed_mbps ? <Badge>{p.speed_mbps >= 1000 ? `${p.speed_mbps / 1000} G` : `${p.speed_mbps} M`}</Badge> : null}
+                  <Badge tone={p.oper === "up" ? "good" : p.admin === "down" ? "neutral" : "warn"}>{p.admin === "down" ? "deaktiviert" : p.oper}</Badge>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </>
+  );
+}
+
+export function LinksCard({ assetId }: { assetId: string }) {
+  const links = useQuery({ queryKey: ["links", assetId], queryFn: () => api.get<Link_[]>(`/assets/${assetId}/links`) });
+  const items = links.data ?? [];
+  if (items.length === 0) return null;
+  return (
+    <Card title="Verbindungen">
+      <ul className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
+        {items.map((l, i) => (
+          <li key={`${l.port}-${l.peer_name}-${i}`} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+            <span>
+              {l.direction === "local" ? (
+                <>
+                  <span className="font-mono">{l.port}</span> →{" "}
+                  {l.peer_asset_id ? <Link to={`/assets/${l.peer_asset_id}`} className="text-sky-700 underline dark:text-sky-400">{l.peer_name}</Link> : <span className="font-mono">{l.peer_name ?? "?"}</span>}
+                  {l.peer_port && <span className="ml-1 font-mono text-xs">({l.peer_port})</span>}
+                </>
+              ) : (
+                <>
+                  angeschlossen an{" "}
+                  {l.peer_asset_id ? <Link to={`/assets/${l.peer_asset_id}`} className="text-sky-700 underline dark:text-sky-400">{l.peer_name}</Link> : l.peer_name}{" "}
+                  <span className="font-mono">{l.peer_port}</span>
+                  {l.port && <span className="ml-1 text-xs">(eigener Port {l.port})</span>}
+                </>
+              )}
+            </span>
+            <span className="flex gap-1">
+              <Badge tone={l.kind === "lldp" ? "info" : "neutral"}>{l.kind === "lldp" ? "LLDP" : "MAC-Tabelle"}</Badge>
+              {l.vlan_id !== null && <Badge>VLAN {l.vlan_id}</Badge>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+export function SnmpCard({ assetId, admin }: { assetId: string; admin: boolean }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const target = useQuery({ queryKey: ["snmp", "target", assetId], queryFn: () => api.get<SnmpTarget>(`/assets/${assetId}/snmp`) });
+  const [error, setError] = useState<string | null>(null);
+  const t = target.data;
+  if (!t || !t.configured) return null;
+  return (
+    <Card title="SNMP-Zugang" actions={t.enabled ? <Badge tone={snmpTone(t.last_status)}>{t.last_status ? SNMP_STATUS_LABEL[t.last_status] : "Noch nicht abgefragt"}</Badge> : <Badge>Aus</Badge>}>
+      {error && <div className="mb-3"><Alert>{error}</Alert></div>}
+      <dl className="divide-y divide-slate-200 dark:divide-slate-800">
+        <DetailRow label="Ziel">{t.effective_address ? `${t.effective_address}:${t.port}` : "keine Adresse"}</DetailRow>
+        {t.last_run_at && <DetailRow label="Letzte Abfrage">{formatDateTime(t.last_run_at)}</DetailRow>}
+        {t.last_message && <DetailRow label="Ergebnis">{t.last_message}</DetailRow>}
+      </dl>
+      {admin && t.enabled && (
+        <div className="mt-3">
+          <Button
+            onClick={async () => {
+              setError(null);
+              try {
+                const { job_id } = await api.post<{ job_id: string }>(`/snmp/targets/${assetId}/run`);
+                await queryClient.invalidateQueries({ queryKey: ["snmp"] });
+                navigate(`/jobs/${job_id}`);
+              } catch (err) {
+                setError(errorMessage(err));
+              }
+            }}
+          >
+            Jetzt abfragen
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function SystemTab({ detail }: { detail: AssetDetail }) {
   const f = facts(detail);
   const services = asList<Service>(f["system.services"]);
@@ -114,16 +239,20 @@ export function SystemTab({ detail }: { detail: AssetDetail }) {
   const [allServices, setAllServices] = useState(false);
   const shown = allServices ? services : services.filter((s) => s.active === "active" || s.active === "failed");
 
+  const snmpPorts = asList<SnmpPort>(f["snmp.ports"]);
+  const hasSnmp = f["snmp.sys_descr"] !== undefined || snmpPorts.length > 0;
   if (f["system.os_name"] === undefined && f["system.packages_count"] === undefined) {
+    if (hasSnmp) return <SnmpInfo facts={f} ports={snmpPorts} />;
     return (
       <Alert kind="info">
-        Noch keine Systemdaten. Für dieses Asset unter <Link to="/ssh" className="underline">SSH</Link> den Zugang
-        einschalten und abfragen.
+        Noch keine Systemdaten. Für dieses Asset unter <Link to="/ssh" className="underline">SSH</Link> oder{" "}
+        <Link to="/snmp" className="underline">SNMP</Link> den Zugang einschalten und abfragen.
       </Alert>
     );
   }
   return (
     <>
+      {hasSnmp && <SnmpInfo facts={f} ports={snmpPorts} />}
       <Card title="System">
         <dl className="divide-y divide-slate-200 dark:divide-slate-800">
           <DetailRow label="Betriebssystem">{String(f["system.os_name"] ?? "–")}</DetailRow>
