@@ -1,0 +1,270 @@
+"""Dokumentation je Asset, Dienstverzeichnis und Zugangsreferenzen."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from typing import Any
+from urllib.parse import urlsplit
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from nexora.core.errors import ConflictError, NotFoundError, ValidationFailed, VersionConflict
+from nexora.db.models import AccessRef, Asset, AssetDoc, Service, User
+from nexora.services import audit
+
+MAX_DOC_LENGTH = 200_000
+URL_SCHEMES = ("http", "https", "ssh")
+# Zugangsreferenzen speichern bewusst keine Passwörter. Offensichtliche Versuche, eines in
+# den Notizen abzulegen, werden abgelehnt.
+_PASSWORD_HINT = re.compile(
+    r"\b(pass(wort|word|wd)?|kennwort|pwd|pin|secret|geheimnis)\s*[:=]\s*\S", re.IGNORECASE
+)
+
+
+def check_url(value: str | None) -> str | None:
+    if value is None or not value.strip():
+        return None
+    text = value.strip()
+    parts = urlsplit(text)
+    if parts.scheme not in URL_SCHEMES or not parts.netloc:
+        raise ValidationFailed("Die Adresse muss mit http://, https:// oder ssh:// beginnen.")
+    if parts.password:
+        raise ValidationFailed("Die Adresse darf kein Passwort enthalten.")
+    return text
+
+
+async def _asset(db: AsyncSession, asset_id: uuid.UUID) -> Asset:
+    asset = await db.get(Asset, asset_id)
+    if asset is None:
+        raise NotFoundError("Das Asset gibt es nicht.")
+    return asset
+
+
+# ------------------------------------------------------------------ Dokumentation
+
+
+async def get_doc(db: AsyncSession, asset_id: uuid.UUID) -> AssetDoc | None:
+    await _asset(db, asset_id)
+    return await db.get(AssetDoc, asset_id)
+
+
+async def save_doc(
+    db: AsyncSession, asset_id: uuid.UUID, content: str, *, expected_version: int, actor: User
+) -> AssetDoc:
+    """Speichert den Text; ``expected_version`` 0 heißt „noch keine Doku vorhanden“."""
+    await _asset(db, asset_id)
+    if len(content) > MAX_DOC_LENGTH:
+        raise ValidationFailed(f"Die Dokumentation ist länger als {MAX_DOC_LENGTH} Zeichen.")
+    doc = await db.get(AssetDoc, asset_id, with_for_update=True)
+    current = doc.version if doc else 0
+    if current != expected_version:
+        raise VersionConflict()
+    if doc is None:
+        doc = AssetDoc(asset_id=asset_id, content=content, updated_by=actor.id)
+        db.add(doc)
+    else:
+        if doc.content == content:
+            return doc
+        doc.content = content
+        doc.updated_by = actor.id
+        doc.version += 1
+    await db.flush()
+    await audit.record(
+        db,
+        "asset.doc_saved",
+        actor=actor,
+        object_type="asset",
+        object_id=asset_id,
+        details={"length": len(content)},
+    )
+    await db.refresh(doc)
+    return doc
+
+
+# ------------------------------------------------------------------ Dienste
+
+
+def _service_data(data: dict[str, Any]) -> dict[str, Any]:
+    result = dict(data)
+    if "url" in result:
+        result["url"] = check_url(result["url"])
+    return result
+
+
+async def list_services(
+    db: AsyncSession, asset_id: uuid.UUID | None = None
+) -> list[tuple[Service, Asset]]:
+    query = select(Service, Asset).join(Asset, Asset.id == Service.asset_id)
+    if asset_id is not None:
+        query = query.where(Service.asset_id == asset_id)
+    rows = await db.execute(query.order_by(Asset.name, Service.name))
+    return [(s, a) for s, a in rows.all()]
+
+
+async def get_service(db: AsyncSession, service_id: uuid.UUID) -> Service:
+    service = await db.get(Service, service_id, with_for_update=True)
+    if service is None:
+        raise NotFoundError("Den Dienst gibt es nicht.")
+    return service
+
+
+async def create_service(db: AsyncSession, data: dict[str, Any], actor: User) -> Service:
+    await _asset(db, data["asset_id"])
+    service = Service(**_service_data(data))
+    db.add(service)
+    try:
+        async with db.begin_nested():
+            await db.flush()
+    except IntegrityError:
+        raise ConflictError(
+            "Auf diesem Asset gibt es schon einen Dienst mit diesem Namen."
+        ) from None
+    await audit.record(
+        db,
+        "service.created",
+        actor=actor,
+        object_type="service",
+        object_id=service.id,
+        details={"name": service.name, "asset_id": str(service.asset_id)},
+    )
+    await db.refresh(service)
+    return service
+
+
+async def update_service(
+    db: AsyncSession, service: Service, data: dict[str, Any], *, expected_version: int, actor: User
+) -> Service:
+    if service.version != expected_version:
+        raise VersionConflict()
+    changed = []
+    for key, value in _service_data(data).items():
+        if getattr(service, key) != value:
+            setattr(service, key, value)
+            changed.append(key)
+    if changed:
+        service.version += 1
+        try:
+            async with db.begin_nested():
+                await db.flush()
+        except IntegrityError:
+            raise ConflictError(
+                "Auf diesem Asset gibt es schon einen Dienst mit diesem Namen."
+            ) from None
+        await audit.record(
+            db,
+            "service.updated",
+            actor=actor,
+            object_type="service",
+            object_id=service.id,
+            details={"fields": changed},
+        )
+        await db.refresh(service)
+    return service
+
+
+async def delete_service(db: AsyncSession, service: Service, actor: User) -> None:
+    await audit.record(
+        db,
+        "service.deleted",
+        actor=actor,
+        object_type="service",
+        object_id=service.id,
+        details={"name": service.name},
+    )
+    await db.delete(service)
+    await db.flush()
+
+
+# ------------------------------------------------------------------ Zugangsreferenzen
+
+
+def _access_data(data: dict[str, Any]) -> dict[str, Any]:
+    result = dict(data)
+    if "url" in result:
+        result["url"] = check_url(result["url"])
+    for key in ("notes", "username", "storage_location", "name"):
+        value = result.get(key)
+        if value and _PASSWORD_HINT.search(value):
+            raise ValidationFailed(
+                "Nexora speichert keine Passwörter. Trag hier nur ein, wo der Zugang "
+                "zu finden ist (z. B. Eintrag im Passwortmanager)."
+            )
+    return result
+
+
+async def list_access(
+    db: AsyncSession, asset_id: uuid.UUID | None = None
+) -> list[tuple[AccessRef, Asset | None]]:
+    query = select(AccessRef, Asset).outerjoin(Asset, Asset.id == AccessRef.asset_id)
+    if asset_id is not None:
+        query = query.where(AccessRef.asset_id == asset_id)
+    rows = await db.execute(query.order_by(AccessRef.name))
+    return [(r, a) for r, a in rows.all()]
+
+
+async def get_access(db: AsyncSession, ref_id: uuid.UUID) -> AccessRef:
+    ref = await db.get(AccessRef, ref_id, with_for_update=True)
+    if ref is None:
+        raise NotFoundError("Die Zugangsreferenz gibt es nicht.")
+    return ref
+
+
+async def create_access(db: AsyncSession, data: dict[str, Any], actor: User) -> AccessRef:
+    if data.get("asset_id") is not None:
+        await _asset(db, data["asset_id"])
+    ref = AccessRef(**_access_data(data))
+    db.add(ref)
+    await db.flush()
+    await audit.record(
+        db,
+        "access_ref.created",
+        actor=actor,
+        object_type="access_ref",
+        object_id=ref.id,
+        details={"name": ref.name},
+    )
+    await db.refresh(ref)
+    return ref
+
+
+async def update_access(
+    db: AsyncSession, ref: AccessRef, data: dict[str, Any], *, expected_version: int, actor: User
+) -> AccessRef:
+    if ref.version != expected_version:
+        raise VersionConflict()
+    if data.get("asset_id") is not None:
+        await _asset(db, data["asset_id"])
+    changed = []
+    for key, value in _access_data(data).items():
+        if getattr(ref, key) != value:
+            setattr(ref, key, value)
+            changed.append(key)
+    if changed:
+        ref.version += 1
+        await db.flush()
+        await audit.record(
+            db,
+            "access_ref.updated",
+            actor=actor,
+            object_type="access_ref",
+            object_id=ref.id,
+            details={"fields": changed},
+        )
+        await db.refresh(ref)
+    return ref
+
+
+async def delete_access(db: AsyncSession, ref: AccessRef, actor: User) -> None:
+    await audit.record(
+        db,
+        "access_ref.deleted",
+        actor=actor,
+        object_type="access_ref",
+        object_id=ref.id,
+        details={"name": ref.name},
+    )
+    await db.delete(ref)
+    await db.flush()

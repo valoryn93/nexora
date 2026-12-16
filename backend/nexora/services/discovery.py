@@ -22,7 +22,7 @@ from nexora.db.models import (
     TlsMode,
     User,
 )
-from nexora.discovery import opnsense, pbs, pve
+from nexora.discovery import homeassistant, opnsense, pbs, pve
 from nexora.discovery.http import normalize_fingerprint, parse_base_url
 from nexora.discovery.model import Observation
 from nexora.discovery.reconcile import Reconciler
@@ -40,6 +40,9 @@ _TOKEN_ID_RE = re.compile(
 _TOKEN_SECRET_RE = re.compile(r"^[A-Za-z0-9-]{16,128}$")
 # OPNsense: API-Key und -Secret sind Base64-artige Zeichenketten
 _OPN_KEY_RE = re.compile(r"^[A-Za-z0-9+/=]{20,200}$")
+# Home Assistant: frei wählbare Bezeichnung und Long-Lived Access Token (JWT)
+_HA_LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,99}$")
+_HA_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
 
 
 def default_port(kind: SourceKind) -> int:
@@ -47,6 +50,7 @@ def default_port(kind: SourceKind) -> int:
         SourceKind.PVE: pve.DEFAULT_PORT,
         SourceKind.PBS: pbs.DEFAULT_PORT,
         SourceKind.OPNSENSE: opnsense.DEFAULT_PORT,
+        SourceKind.HOMEASSISTANT: homeassistant.DEFAULT_PORT,
     }[kind]
 
 
@@ -64,20 +68,32 @@ def validate_settings(data: dict[str, Any], kind: SourceKind) -> dict[str, Any]:
     result = dict(data)
     if "base_url" in result:
         try:
-            endpoint = parse_base_url(result["base_url"], default_port(kind))
+            endpoint = parse_base_url(
+                result["base_url"], default_port(kind), allow_http=kind == SourceKind.HOMEASSISTANT
+            )
         except ValueError as exc:
             raise ValidationFailed(str(exc)) from None
         result["base_url"] = endpoint.url
-    id_re, secret_re = (
-        (_OPN_KEY_RE, _OPN_KEY_RE)
-        if kind == SourceKind.OPNSENSE
-        else (_TOKEN_ID_RE, _TOKEN_SECRET_RE)
-    )
+        if not endpoint.tls:
+            result["tls_mode"] = TlsMode.NONE
+            result["tls_fingerprint"] = None
+        elif result.get("tls_mode") == TlsMode.NONE:
+            result["tls_mode"] = TlsMode.SYSTEM_CA
+    elif result.get("tls_mode") == TlsMode.NONE:
+        raise ValidationFailed("„Ohne Verschlüsselung“ ergibt sich nur aus einer http://-Adresse.")
+    id_re, secret_re = {
+        SourceKind.OPNSENSE: (_OPN_KEY_RE, _OPN_KEY_RE),
+        SourceKind.HOMEASSISTANT: (_HA_LABEL_RE, _HA_TOKEN_RE),
+    }.get(kind, (_TOKEN_ID_RE, _TOKEN_SECRET_RE))
     if "token_id" in result and not id_re.match(result["token_id"] or ""):
         raise ValidationFailed(
-            "Der API-Key hat ein ungültiges Format."
-            if kind == SourceKind.OPNSENSE
-            else "Die Token-ID hat das Format benutzer@realm!tokenname, z. B. nexora@pve!discovery."
+            {
+                SourceKind.OPNSENSE: "Der API-Key hat ein ungültiges Format.",
+                SourceKind.HOMEASSISTANT: "Die Bezeichnung des Tokens ist ungültig.",
+            }.get(
+                kind,
+                "Die Token-ID hat das Format benutzer@realm!tokenname, z. B. nexora@pve!discovery.",
+            )
         )
     if result.get("token_secret") is not None and not secret_re.match(result["token_secret"]):
         raise ValidationFailed("Das Token-Geheimnis hat ein ungültiges Format.")
@@ -93,6 +109,12 @@ def validate_settings(data: dict[str, Any], kind: SourceKind) -> dict[str, Any]:
 
 
 def _check_tls(source: DiscoverySource) -> None:
+    # TLS-Modus folgt der Adresse: http:// heißt unverschlüsselt, https:// nie „none“
+    if source.base_url.startswith("http://"):
+        source.tls_mode = TlsMode.NONE
+        source.tls_fingerprint = None
+    elif source.tls_mode == TlsMode.NONE:
+        source.tls_mode = TlsMode.SYSTEM_CA
     if source.tls_mode == TlsMode.PINNED and not source.tls_fingerprint:
         raise ValidationFailed(
             "Für ein festgelegtes Zertifikat ist der bestätigte Fingerabdruck nötig."

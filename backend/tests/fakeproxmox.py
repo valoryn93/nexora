@@ -68,6 +68,8 @@ def make_certificate(directory: Path, name: str = "pve.test") -> tuple[Path, Pat
 class Request:
     target: str
     authorization: str | None
+    method: str = "GET"
+    body: bytes = b""
 
 
 @dataclass
@@ -83,19 +85,25 @@ class FakeServer:
     delay: float = 0.0
     fingerprint: str = ""
     port: int = 0
+    # False: unverschlüsseltes HTTP (Home Assistant)
+    tls: bool = True
+    # "METHOD pfad" → Text-Antwort (z. B. POST /api/template)
+    text_routes: dict[str, str] = field(default_factory=dict)
     _server: asyncio.AbstractServer | None = None
     _tmp: tempfile.TemporaryDirectory[str] | None = None
 
     @property
     def url(self) -> str:
-        return f"https://127.0.0.1:{self.port}"
+        return f"{'https' if self.tls else 'http'}://127.0.0.1:{self.port}"
 
     async def start(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         cert, key, self.fingerprint = make_certificate(Path(self._tmp.name))
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(cert, key)
-        self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0, ssl=ctx)
+        self._server = await asyncio.start_server(
+            self._handle, "127.0.0.1", 0, ssl=ctx if self.tls else None
+        )
         self.port = self._server.sockets[0].getsockname()[1]
 
     async def stop(self) -> None:
@@ -115,14 +123,18 @@ class FakeServer:
             writer.close()
             return
         lines = head.decode("latin-1").split("\r\n")
-        _, target, _ = lines[0].split(" ", 2)
+        method, target, _ = lines[0].split(" ", 2)
         headers = {}
         for line in lines[1:]:
             if ":" in line:
                 name, value = line.split(":", 1)
                 headers[name.strip().lower()] = value.strip()
         auth = headers.get("authorization")
-        self.requests.append(Request(target=target, authorization=auth))
+        length = int(headers.get("content-length", "0") or 0)
+        request_body = await reader.readexactly(length) if length else b""
+        self.requests.append(
+            Request(target=target, authorization=auth, method=method, body=request_body)
+        )
         if self.delay:
             await asyncio.sleep(self.delay)
         path = target.split("?", 1)[0]
@@ -132,6 +144,16 @@ class FakeServer:
             status, body = 401, {"data": None, "message": "authentication failure"}
         elif target in self.errors or path in self.errors:
             status, body = self.errors.get(target) or self.errors[path]
+        elif f"{method} {path}" in self.text_routes:
+            text = self.text_routes[f"{method} {path}"].encode()
+            writer.write(
+                f"HTTP/1.1 200 OK\r\nContent-Length: {len(text)}\r\n"
+                "Content-Type: text/plain\r\nConnection: close\r\n\r\n".encode()
+                + text
+            )
+            await writer.drain()
+            writer.close()
+            return
         elif target in self.routes or path in self.routes:
             route_value = self.routes.get(target, self.routes.get(path))
             status, body = 200, ({"data": route_value} if self.wrap else route_value)
@@ -379,3 +401,59 @@ def opnsense_routes() -> dict[str, Any]:
             "total": 2,
         },
     }
+
+
+# ------------------------------------------------------------------ Home Assistant
+
+HA_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJuZXhvcmEifQ.c2lnbmF0dXJlLXRlc3Q"
+
+
+def ha_routes() -> dict[str, Any]:
+    return {
+        "/api/config": {
+            "version": "2026.12.1",
+            "location_name": "Zuhause",
+            "time_zone": "Europe/Berlin",
+            "components": ["mqtt", "sensor", "sensor.mqtt", "zha", "hue", "light.hue"],
+        },
+        "/api/states": [
+            {
+                "entity_id": "light.kueche",
+                "state": "on",
+                "attributes": {"friendly_name": "Küche Licht"},
+            },
+            {
+                "entity_id": "sensor.temp_bad",
+                "state": "21.5",
+                "attributes": {"friendly_name": "Bad Temperatur"},
+            },
+            {"entity_id": "sensor.keller", "state": "unavailable", "attributes": {}},
+            {"entity_id": "<script>", "state": "x", "attributes": {}},
+        ],
+    }
+
+
+def ha_template() -> str:
+    return json.dumps(
+        {
+            "areas": ["Küche", "Bad"],
+            "devices": [
+                {
+                    "id": "d1",
+                    "name": "Hue Bridge",
+                    "manufacturer": "Signify",
+                    "model": "BSB002",
+                    "area": "Küche",
+                    "entities": 3,
+                },
+                {
+                    "id": "d2",
+                    "name": "Thermometer",
+                    "manufacturer": "Aqara",
+                    "model": None,
+                    "area": "Bad",
+                    "entities": 2,
+                },
+            ],
+        }
+    )

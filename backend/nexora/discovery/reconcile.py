@@ -72,6 +72,12 @@ VOLATILE_FACTS = frozenset(
         "opnsense.interfaces",
         "snmp.uptime_seconds",
         "snmp.ports",
+        "ha.entities",
+        "ha.entity_count",
+        "ha.entities_by_domain",
+        "ha.unavailable_entities",
+        "ha.devices",
+        "ha.device_count",
     }
 )
 # Eigenschaften, für die eine Quellenart zuständig ist (nur diese entfernt sie wieder)
@@ -81,6 +87,7 @@ OWNED_FACT_PREFIXES: dict[str, tuple[str, ...]] = {
     "ssh": ("system.", "docker.", "network."),
     "opnsense": ("opnsense.",),
     "snmp": ("snmp.",),
+    "homeassistant": ("ha.",),
 }
 CLIENT_RETENTION_DAYS = 30
 _GUEST_KEY = re.compile(r"^pve:[^:]+:(vm|lxc):(\d+)$")

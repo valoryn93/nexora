@@ -1,0 +1,267 @@
+"""Dokumentation je Asset, Dienstverzeichnis, Zugangsreferenzen und Hinweise."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Header, Response, status
+from pydantic import BaseModel, Field, StringConstraints
+
+from nexora.api.deps import AdminPrincipal, Db, UserPrincipal, parse_if_match
+from nexora.api.schemas import Input
+from nexora.db.models import AccessRef, Asset, Service
+from nexora.services import docs, warnings
+
+router = APIRouter(tags=["docs"])
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Url = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+Long = Annotated[str, StringConstraints(max_length=5000)]
+
+
+class AssetLink(BaseModel):
+    id: uuid.UUID
+    name: str
+    asset_type: str
+
+
+# ------------------------------------------------------------------ Dokumentation
+
+
+class DocIn(Input):
+    content: Annotated[str, StringConstraints(max_length=docs.MAX_DOC_LENGTH)]
+
+
+class DocOut(BaseModel):
+    content: str
+    updated_at: datetime | None
+    version: int
+
+
+@router.get("/assets/{asset_id}/doc", response_model=DocOut)
+async def get_doc(asset_id: uuid.UUID, _: UserPrincipal, db: Db, response: Response) -> DocOut:
+    doc = await docs.get_doc(db, asset_id)
+    version = doc.version if doc else 0
+    response.headers["ETag"] = f'"{version}"'
+    return DocOut(
+        content=doc.content if doc else "",
+        updated_at=doc.updated_at if doc else None,
+        version=version,
+    )
+
+
+@router.put("/assets/{asset_id}/doc", response_model=DocOut)
+async def save_doc(
+    asset_id: uuid.UUID,
+    body: DocIn,
+    principal: AdminPrincipal,
+    db: Db,
+    response: Response,
+    if_match: Annotated[str | None, Header()] = None,
+) -> DocOut:
+    doc = await docs.save_doc(
+        db,
+        asset_id,
+        body.content,
+        expected_version=parse_if_match(if_match),
+        actor=principal.user,
+    )
+    response.headers["ETag"] = f'"{doc.version}"'
+    return DocOut(content=doc.content, updated_at=doc.updated_at, version=doc.version)
+
+
+# ------------------------------------------------------------------ Dienste
+
+
+class ServiceIn(Input):
+    asset_id: uuid.UUID
+    name: Name
+    url: Url | None = None
+    port: int | None = Field(default=None, ge=1, le=65535)
+    protocol: Literal["tcp", "udp", "http", "https"] | None = None
+    description: Long | None = None
+
+
+class ServiceUpdateIn(Input):
+    name: Name | None = None
+    url: Url | None = None
+    port: int | None = Field(default=None, ge=1, le=65535)
+    protocol: Literal["tcp", "udp", "http", "https"] | None = None
+    description: Long | None = None
+
+
+class ServiceOut(BaseModel):
+    id: uuid.UUID
+    asset: AssetLink
+    name: str
+    url: str | None
+    port: int | None
+    protocol: str | None
+    description: str | None
+    version: int
+
+    @classmethod
+    def of(cls, service: Service, asset: Asset) -> ServiceOut:
+        return cls(
+            id=service.id,
+            asset=AssetLink(id=asset.id, name=asset.name, asset_type=asset.asset_type.value),
+            name=service.name,
+            url=service.url,
+            port=service.port,
+            protocol=service.protocol,
+            description=service.description,
+            version=service.version,
+        )
+
+
+async def _service_out(db: Db, service: Service) -> ServiceOut:
+    asset = await db.get(Asset, service.asset_id)
+    assert asset is not None  # noqa: S101 - Fremdschlüssel
+    return ServiceOut.of(service, asset)
+
+
+@router.get("/services", response_model=list[ServiceOut])
+async def list_services(
+    _: UserPrincipal, db: Db, asset_id: uuid.UUID | None = None
+) -> list[ServiceOut]:
+    return [ServiceOut.of(s, a) for s, a in await docs.list_services(db, asset_id)]
+
+
+@router.post("/services", response_model=ServiceOut, status_code=status.HTTP_201_CREATED)
+async def create_service(body: ServiceIn, principal: AdminPrincipal, db: Db) -> ServiceOut:
+    service = await docs.create_service(db, body.model_dump(), principal.user)
+    return await _service_out(db, service)
+
+
+@router.patch("/services/{service_id}", response_model=ServiceOut)
+async def update_service(
+    service_id: uuid.UUID,
+    body: ServiceUpdateIn,
+    principal: AdminPrincipal,
+    db: Db,
+    if_match: Annotated[str | None, Header()] = None,
+) -> ServiceOut:
+    expected = parse_if_match(if_match)
+    service = await docs.update_service(
+        db,
+        await docs.get_service(db, service_id),
+        body.model_dump(exclude_unset=True),
+        expected_version=expected,
+        actor=principal.user,
+    )
+    return await _service_out(db, service)
+
+
+@router.delete("/services/{service_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_service(service_id: uuid.UUID, principal: AdminPrincipal, db: Db) -> Response:
+    await docs.delete_service(db, await docs.get_service(db, service_id), principal.user)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ------------------------------------------------------------------ Zugangsreferenzen
+
+
+class AccessIn(Input):
+    asset_id: uuid.UUID | None = None
+    name: Name
+    username: Short | None = None
+    url: Url | None = None
+    storage_location: Short | None = None
+    notes: Long | None = None
+
+
+class AccessUpdateIn(Input):
+    asset_id: uuid.UUID | None = None
+    name: Name | None = None
+    username: Short | None = None
+    url: Url | None = None
+    storage_location: Short | None = None
+    notes: Long | None = None
+
+
+class AccessOut(BaseModel):
+    id: uuid.UUID
+    asset: AssetLink | None
+    name: str
+    username: str | None
+    url: str | None
+    storage_location: str | None
+    notes: str | None
+    version: int
+
+    @classmethod
+    def of(cls, ref: AccessRef, asset: Asset | None) -> AccessOut:
+        return cls(
+            id=ref.id,
+            asset=AssetLink(id=asset.id, name=asset.name, asset_type=asset.asset_type.value)
+            if asset
+            else None,
+            name=ref.name,
+            username=ref.username,
+            url=ref.url,
+            storage_location=ref.storage_location,
+            notes=ref.notes,
+            version=ref.version,
+        )
+
+
+async def _access_out(db: Db, ref: AccessRef) -> AccessOut:
+    asset = await db.get(Asset, ref.asset_id) if ref.asset_id else None
+    return AccessOut.of(ref, asset)
+
+
+@router.get("/access-refs", response_model=list[AccessOut])
+async def list_access(
+    _: UserPrincipal, db: Db, asset_id: uuid.UUID | None = None
+) -> list[AccessOut]:
+    return [AccessOut.of(r, a) for r, a in await docs.list_access(db, asset_id)]
+
+
+@router.post("/access-refs", response_model=AccessOut, status_code=status.HTTP_201_CREATED)
+async def create_access(body: AccessIn, principal: AdminPrincipal, db: Db) -> AccessOut:
+    ref = await docs.create_access(db, body.model_dump(), principal.user)
+    return await _access_out(db, ref)
+
+
+@router.patch("/access-refs/{ref_id}", response_model=AccessOut)
+async def update_access(
+    ref_id: uuid.UUID,
+    body: AccessUpdateIn,
+    principal: AdminPrincipal,
+    db: Db,
+    if_match: Annotated[str | None, Header()] = None,
+) -> AccessOut:
+    expected = parse_if_match(if_match)
+    ref = await docs.update_access(
+        db,
+        await docs.get_access(db, ref_id),
+        body.model_dump(exclude_unset=True),
+        expected_version=expected,
+        actor=principal.user,
+    )
+    return await _access_out(db, ref)
+
+
+@router.delete("/access-refs/{ref_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_access(ref_id: uuid.UUID, principal: AdminPrincipal, db: Db) -> Response:
+    await docs.delete_access(db, await docs.get_access(db, ref_id), principal.user)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ------------------------------------------------------------------ Hinweise
+
+
+class WarningOut(BaseModel):
+    code: str
+    severity: str
+    message: str
+    asset_id: uuid.UUID | None
+    asset_name: str | None
+
+
+@router.get("/warnings", response_model=list[WarningOut])
+async def list_warnings(_: UserPrincipal, db: Db) -> list[WarningOut]:
+    return [WarningOut(**w.__dict__) for w in await warnings.collect(db)]

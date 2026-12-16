@@ -8,7 +8,7 @@ bieten dafür keinen Einstiegspunkt. Dieser Client
 - verbindet sich nur mit vorab aufgelösten, erlaubten Adressen (kein Loopback,
   kein Link-Local, kein Multicast; verhindert SSRF und DNS-Rebinding),
 - begrenzt Antwortgröße und Laufzeit,
-- spricht nur GET, HTTP/1.1, ``Connection: close``.
+- spricht GET (und POST nur für feste Abfragen), HTTP/1.1, ``Connection: close``.
 """
 
 from __future__ import annotations
@@ -84,19 +84,30 @@ def fingerprint_of(der: bytes) -> str:
 class Endpoint:
     host: str
     port: int
+    tls: bool = True
+
+    @property
+    def authority(self) -> str:
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"{host}:{self.port}"
 
     @property
     def url(self) -> str:
-        host = f"[{self.host}]" if ":" in self.host else self.host
-        return f"https://{host}:{self.port}"
+        return f"{'https' if self.tls else 'http'}://{self.authority}"
 
 
-def parse_base_url(value: str, default_port: int) -> Endpoint:
-    """Prüft die Basis-URL. Erlaubt ist nur ``https://host[:port][/]``."""
+def parse_base_url(value: str, default_port: int, *, allow_http: bool = False) -> Endpoint:
+    """Prüft die Basis-URL. Erlaubt ist nur ``https://host[:port][/]``
+    (mit ``allow_http`` auch ``http://``)."""
     raw = value.strip()
     parts = urlsplit(raw)
-    if parts.scheme != "https":
-        raise ValueError("Die Adresse muss mit https:// beginnen.")
+    allowed = ("https", "http") if allow_http else ("https",)
+    if parts.scheme not in allowed:
+        raise ValueError(
+            "Die Adresse muss mit http:// oder https:// beginnen."
+            if allow_http
+            else "Die Adresse muss mit https:// beginnen."
+        )
     if parts.username or parts.password:
         raise ValueError("Die Adresse darf keine Zugangsdaten enthalten.")
     if parts.path not in ("", "/") or parts.query or parts.fragment:
@@ -119,7 +130,7 @@ def parse_base_url(value: str, default_port: int) -> Endpoint:
             host,
         ):
             raise ValueError("Der Hostname ist ungültig.") from None
-    return Endpoint(host=host, port=port)
+    return Endpoint(host=host, port=port, tls=parts.scheme == "https")
 
 
 def check_address(address: str, *, allow_loopback: bool) -> None:
@@ -201,10 +212,12 @@ def _system_context() -> ssl.SSLContext:
 
 
 async def _open(
-    address: str, endpoint: Endpoint, ctx: ssl.SSLContext, limit: float
+    address: str, endpoint: Endpoint, ctx: ssl.SSLContext | None, limit: float
 ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-    server_hostname = endpoint.host if ctx.check_hostname else _sni(endpoint)
     try:
+        if ctx is None:
+            return await asyncio.wait_for(asyncio.open_connection(address, endpoint.port), limit)
+        server_hostname = endpoint.host if ctx.check_hostname else _sni(endpoint)
         return await asyncio.wait_for(
             asyncio.open_connection(
                 address,
@@ -236,9 +249,11 @@ async def probe_certificate(
 ) -> CertificateInfo:
     """Liest das Serverzertifikat, ohne Zugangsdaten zu senden."""
     try:
-        endpoint = parse_base_url(base_url, default_port)
+        endpoint = parse_base_url(base_url, default_port, allow_http=True)
     except ValueError as exc:
         raise DiscoveryError(str(exc)) from None
+    if not endpoint.tls:
+        raise DiscoveryError("Die Adresse nutzt kein HTTPS; es gibt kein Zertifikat.")
     address = await resolve(endpoint, allow_loopback=allow_loopback)
     _, writer = await _open(address, endpoint, _unverified_context(), limit)
     try:
@@ -271,7 +286,10 @@ async def probe_certificate(
 
 
 class ApiClient:
-    """GET-Anfragen an eine Proxmox-API mit Token-Header und TLS-Prüfung."""
+    """Anfragen an eine Geräte-API mit Token-Header und TLS-Prüfung.
+
+    GET für alles; POST nur für feste, vom Collector vorgegebene Abfragen (z. B. die
+    Vorlage von Home Assistant), nie mit Benutzereingaben."""
 
     def __init__(
         self,
@@ -284,12 +302,15 @@ class ApiClient:
         max_response_bytes: int,
         allow_loopback: bool = False,
         path_prefix: str = "/api2/json/",
+        allow_http: bool = False,
     ) -> None:
         self._prefix = path_prefix
         try:
-            self.endpoint = parse_base_url(base_url, default_port)
+            self.endpoint = parse_base_url(base_url, default_port, allow_http=allow_http)
         except ValueError as exc:
             raise DiscoveryError(str(exc)) from None
+        if not self.endpoint.tls and fingerprint:
+            raise DiscoveryError("Ohne HTTPS lässt sich kein Zertifikat festlegen.")
         self._authorization = authorization
         self._fingerprint = normalize_fingerprint(fingerprint) if fingerprint else None
         self._timeout = timeout
@@ -301,15 +322,42 @@ class ApiClient:
         self, path: str, params: dict[str, Any] | None = None, *, raw: bool = False
     ) -> Any:
         """Liefert das Feld ``data`` der JSON-Antwort (``raw``: die ganze Antwort)."""
-        if not path.startswith(self._prefix) or ".." in path:
-            raise ValueError(f"Pfad muss mit {self._prefix} beginnen")
-        if self._address is None:
-            self._address = await resolve(self.endpoint, allow_loopback=self._allow_loopback)
-        target = quote(path, safe="/-_.~")
+        target = self._target(path)
         if params:
             target += "?" + urlencode(params)
+        body = await self._request("GET", path, target, None)
         try:
-            status, body = await asyncio.wait_for(self._exchange(target), self._timeout)
+            decoded = json.loads(body)
+        except ValueError:
+            raise DiscoveryError(f"Ungültige JSON-Antwort bei {path}.") from None
+        if raw:
+            return decoded
+        if not isinstance(decoded, dict) or "data" not in decoded:
+            raise DiscoveryError(f"Unerwartete Antwort bei {path}.")
+        return decoded["data"]
+
+    async def post_text(self, path: str, payload: dict[str, Any]) -> str:
+        """POST mit JSON-Körper; liefert die Antwort als Text."""
+        body = await self._request(
+            "POST", path, self._target(path), json.dumps(payload).encode("utf-8")
+        )
+        try:
+            return body.decode("utf-8")
+        except UnicodeDecodeError:
+            raise DiscoveryError(f"Ungültige Antwort bei {path}.") from None
+
+    def _target(self, path: str) -> str:
+        if not path.startswith(self._prefix) or ".." in path:
+            raise ValueError(f"Pfad muss mit {self._prefix} beginnen")
+        return quote(path, safe="/-_.~")
+
+    async def _request(self, method: str, path: str, target: str, payload: bytes | None) -> bytes:
+        if self._address is None:
+            self._address = await resolve(self.endpoint, allow_loopback=self._allow_loopback)
+        try:
+            status, body = await asyncio.wait_for(
+                self._exchange(target, method, payload), self._timeout
+            )
         except TimeoutError:
             raise DiscoveryError(
                 f"Zeitüberschreitung bei {path} ({self._timeout:.0f} s)."
@@ -321,20 +369,16 @@ class ApiClient:
             raise PermissionMissing(status, f"Keine Berechtigung für {path}. {message}", path)
         if status != 200:
             raise ApiError(status, f"HTTP {status} bei {path}. {message}".strip(), path)
-        try:
-            decoded = json.loads(body)
-        except ValueError:
-            raise DiscoveryError(f"Ungültige JSON-Antwort bei {path}.") from None
-        if raw:
-            return decoded
-        if not isinstance(decoded, dict) or "data" not in decoded:
-            raise DiscoveryError(f"Unerwartete Antwort bei {path}.")
-        return decoded["data"]
+        return body
 
-    async def _exchange(self, target: str) -> tuple[int, bytes]:
-        if self._address is None:  # pragma: no cover - von get() gesetzt
+    async def _exchange(
+        self, target: str, method: str = "GET", payload: bytes | None = None
+    ) -> tuple[int, bytes]:
+        if self._address is None:  # pragma: no cover - von _request() gesetzt
             raise DiscoveryError("Adresse nicht aufgelöst.")
-        ctx = _unverified_context() if self._fingerprint else _system_context()
+        ctx: ssl.SSLContext | None = None
+        if self.endpoint.tls:
+            ctx = _unverified_context() if self._fingerprint else _system_context()
         reader, writer = await _open(self._address, self.endpoint, ctx, self._timeout)
         try:
             if self._fingerprint:
@@ -344,16 +388,21 @@ class ApiClient:
                 # Vor dem Senden des Tokens prüfen
                 if not hmac.compare_digest(actual, self._fingerprint):
                     raise CertificateMismatch(self._fingerprint, actual)
-            host = self.endpoint.url.removeprefix("https://")
+            extra = (
+                f"Content-Type: application/json\r\nContent-Length: {len(payload)}\r\n"
+                if payload is not None
+                else ""
+            )
             request = (
-                f"GET {target} HTTP/1.1\r\n"
-                f"Host: {host}\r\n"
+                f"{method} {target} HTTP/1.1\r\n"
+                f"Host: {self.endpoint.authority}\r\n"
                 f"Authorization: {self._authorization}\r\n"
                 "Accept: application/json\r\n"
                 f"User-Agent: Nexora/{__version__}\r\n"
+                f"{extra}"
                 "Connection: close\r\n\r\n"
             )
-            writer.write(request.encode("latin-1"))
+            writer.write(request.encode("latin-1") + (payload or b""))
             await writer.drain()
             return await self._read_response(reader)
         except (OSError, ssl.SSLError, asyncio.IncompleteReadError) as exc:

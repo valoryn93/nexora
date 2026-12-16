@@ -25,7 +25,7 @@ def _fetch(dsn: str, sql: str) -> list[asyncpg.Record]:
     return asyncio.run(_run())
 
 
-HEAD = "0008_topology_scan"
+HEAD = "0009_docs_ha"
 
 
 def test_upgrade_downgrade_upgrade(fresh_db: str) -> None:

@@ -34,6 +34,7 @@ class SourceKind(enum.StrEnum):
     PVE = "pve"
     PBS = "pbs"
     OPNSENSE = "opnsense"
+    HOMEASSISTANT = "homeassistant"
 
 
 class TlsMode(enum.StrEnum):
@@ -41,6 +42,8 @@ class TlsMode(enum.StrEnum):
     PINNED = "pinned"
     # Prüfung gegen die System-CAs inklusive Hostname (z. B. ACME-Zertifikate)
     SYSTEM_CA = "system_ca"
+    # Unverschlüsseltes HTTP (nur Home Assistant im lokalen Netz)
+    NONE = "none"
 
 
 class RunStatus(enum.StrEnum):

@@ -13,7 +13,7 @@ from sqlalchemy import text
 from nexora.core import clock
 from nexora.core.config import Settings
 from nexora.db.models import DiscoverySource, RunStatus, SourceKind, TlsMode
-from nexora.discovery import opnsense, pbs, pve
+from nexora.discovery import homeassistant, opnsense, pbs, pve
 from nexora.discovery.http import (
     AddressNotAllowed,
     ApiClient,
@@ -66,9 +66,17 @@ async def _record(
             await db.commit()
 
 
+MODULES: dict[SourceKind, Any] = {
+    SourceKind.PVE: pve,
+    SourceKind.PBS: pbs,
+    SourceKind.OPNSENSE: opnsense,
+    SourceKind.HOMEASSISTANT: homeassistant,
+}
+
+
 async def _collect(ctx: JobContext, source: DiscoverySource, secret: str) -> CollectionResult:
     settings = ctx.settings.discovery
-    module = {SourceKind.PVE: pve, SourceKind.PBS: pbs, SourceKind.OPNSENSE: opnsense}[source.kind]
+    module = MODULES[source.kind]
     client = ApiClient(
         source.base_url,
         default_port=module.DEFAULT_PORT,
@@ -77,19 +85,27 @@ async def _collect(ctx: JobContext, source: DiscoverySource, secret: str) -> Col
         timeout=settings.request_timeout_seconds,
         max_response_bytes=settings.max_response_bytes,
         allow_loopback=settings.allow_loopback,
-        path_prefix=opnsense.PATH_PREFIX if source.kind == SourceKind.OPNSENSE else "/api2/json/",
+        path_prefix=getattr(module, "PATH_PREFIX", "/api2/json/"),
+        allow_http=source.tls_mode == TlsMode.NONE,
     )
 
     async def log(message: str, level: str) -> None:
         await ctx.log(message, level=level)
 
-    collector: pve.PveCollector | pbs.PbsCollector | opnsense.OpnsenseCollector
+    collector: (
+        pve.PveCollector
+        | pbs.PbsCollector
+        | opnsense.OpnsenseCollector
+        | homeassistant.HomeAssistantCollector
+    )
     if source.kind == SourceKind.PVE:
         collector = pve.PveCollector(client, log)
     elif source.kind == SourceKind.PBS:
         collector = pbs.PbsCollector(client, log)
-    else:
+    elif source.kind == SourceKind.OPNSENSE:
         collector = opnsense.OpnsenseCollector(client, log)
+    else:
+        collector = homeassistant.HomeAssistantCollector(client, log)
     return await collector.collect()
 
 

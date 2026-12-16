@@ -10,6 +10,7 @@ from nexora.db.models.discovery import (
     SourceKind,
     TlsMode,
 )
+from nexora.db.models.docs import AccessRef, AssetDoc, Service
 from nexora.db.models.inventory import (
     Asset,
     AssetFact,
@@ -29,8 +30,10 @@ from nexora.db.models.ssh import AssetPackage, SshIdentity, SshTarget
 from nexora.db.models.topology import TopologyEdge
 
 __all__ = [
+    "AccessRef",
     "AppSetting",
     "Asset",
+    "AssetDoc",
     "AssetFact",
     "AssetIdentity",
     "AssetPackage",
@@ -57,6 +60,7 @@ __all__ = [
     "Role",
     "RunStatus",
     "Secret",
+    "Service",
     "SnmpProfile",
     "SnmpTarget",
     "SourceKind",
