@@ -15,6 +15,14 @@ max_overflow = 5
 host = "127.0.0.1"
 port = 8100
 
+[security]
+# Master-Schlüssel für gespeicherte Geheimnisse (vom Installer erzeugt, 0440 root:nexora-secrets)
+master_key_file = "/etc/nexora/secrets/master.key"
+session_idle_minutes = 30
+session_absolute_hours = 12
+login_max_failures = 10
+lockout_minutes = 15
+
 [logging]
 level = "INFO"
 format = "json"

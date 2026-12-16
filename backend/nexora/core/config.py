@@ -84,6 +84,19 @@ class ApiSettings(_Section):
         return value
 
 
+class SecuritySettings(_Section):
+    # 32 zufällige Bytes, Base64-kodiert; Rechte höchstens 0440 (root:nexora-secrets).
+    master_key_file: Path = Path("/etc/nexora/secrets/master.key")
+    session_idle_minutes: int = Field(default=30, ge=5, le=1440)
+    session_absolute_hours: int = Field(default=12, ge=1, le=168)
+    login_max_failures: int = Field(default=10, ge=3, le=100)
+    lockout_minutes: int = Field(default=15, ge=1, le=1440)
+    # Anmeldeversuche je Client-IP innerhalb des Fensters
+    login_rate_limit: int = Field(default=30, ge=5, le=1000)
+    login_rate_window_seconds: int = Field(default=300, ge=10, le=3600)
+    totp_issuer: str = Field(default="Nexora", min_length=1, max_length=64)
+
+
 class LoggingSettings(_Section):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     format: Literal["json", "text"] = "json"
@@ -100,6 +113,7 @@ class Settings(BaseSettings):
     environment: Literal["production", "development", "test"] = "production"
     database: DatabaseSettings = DatabaseSettings()
     api: ApiSettings = ApiSettings()
+    security: SecuritySettings = SecuritySettings()
     logging: LoggingSettings = LoggingSettings()
 
     @classmethod

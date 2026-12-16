@@ -10,6 +10,8 @@ Requires=postgresql.service
 Type=exec
 User=nexora-api
 Group=nexora-api
+# Lesezugriff auf /etc/nexora/secrets/master.key
+SupplementaryGroups=nexora-secrets
 Environment=NEXORA_CONFIG_FILE=/etc/nexora/nexora.toml
 Environment=PYTHONDONTWRITEBYTECODE=1
 WorkingDirectory=/var/lib/nexora

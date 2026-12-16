@@ -1,0 +1,113 @@
+/** Kleine, wiederverwendbare UI-Bausteine (Tailwind). */
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import { useId } from "react";
+
+type Variant = "primary" | "secondary" | "danger" | "ghost";
+
+const VARIANT: Record<Variant, string> = {
+  primary:
+    "bg-sky-700 text-white hover:bg-sky-800 disabled:bg-sky-700/50 dark:bg-sky-600 dark:hover:bg-sky-500",
+  secondary:
+    "border border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800",
+  danger: "bg-red-700 text-white hover:bg-red-800 disabled:bg-red-700/50",
+  ghost: "text-sky-700 hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-slate-800",
+};
+
+export function Button({
+  variant = "primary",
+  className = "",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+  return (
+    <button
+      type="button"
+      {...props}
+      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:cursor-not-allowed ${VARIANT[variant]} ${className}`}
+    />
+  );
+}
+
+export function Field({
+  label,
+  hint,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
+  const id = useId();
+  const hintId = `${id}-hint`;
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      <input
+        id={id}
+        aria-describedby={hint ? hintId : undefined}
+        {...props}
+        className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-500/30 dark:border-slate-700 dark:bg-slate-900"
+      />
+      {hint && (
+        <p id={hintId} className="text-xs text-slate-600 dark:text-slate-400">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function Alert({
+  kind = "error",
+  children,
+}: {
+  kind?: "error" | "success" | "info";
+  children: ReactNode;
+}) {
+  const style = {
+    error: "border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200",
+    success:
+      "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
+    info: "border-sky-300 bg-sky-50 text-sky-900 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100",
+  }[kind];
+  return (
+    <div role={kind === "error" ? "alert" : "status"} className={`rounded-lg border px-3 py-2 text-sm ${style}`}>
+      {children}
+    </div>
+  );
+}
+
+export function Card({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+  const id = useId();
+  return (
+    <section
+      aria-labelledby={id}
+      className="rounded-xl border border-slate-200 p-4 sm:p-6 dark:border-slate-800"
+    >
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 id={id} className="text-lg font-medium">
+          {title}
+        </h2>
+        {actions}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Einmalig angezeigtes Geheimnis (Startpasswort, Wiederherstellungscodes). */
+export function SecretBox({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950">
+      <p className="mb-1 text-sm font-medium text-amber-900 dark:text-amber-100">{label}</p>
+      <code className="block break-all font-mono text-base select-all">{value}</code>
+      <p className="mt-2 text-xs text-amber-900 dark:text-amber-200">
+        Wird nur jetzt angezeigt. Bitte sicher übermitteln bzw. aufbewahren.
+      </p>
+    </div>
+  );
+}
+
+export function formatDateTime(value: string | null): string {
+  if (!value) return "–";
+  return new Intl.DateTimeFormat("de-DE", { dateStyle: "short", timeStyle: "short" }).format(
+    new Date(value),
+  );
+}

@@ -17,6 +17,9 @@ readonly CONFIG_DIR="/etc/nexora"
 readonly CONFIG_FILE="${CONFIG_DIR}/nexora.toml"
 readonly DATA_DIR="/var/lib/nexora"
 readonly SERVICE_USER="nexora-api"
+readonly SECRETS_GROUP="nexora-secrets"
+readonly SECRETS_DIR="${CONFIG_DIR}/secrets"
+readonly MASTER_KEY="${SECRETS_DIR}/master.key"
 readonly DB_NAME="nexora"
 readonly UNIT_DIR="/etc/systemd/system"
 readonly CADDYFILE="/etc/caddy/Caddyfile"
@@ -29,6 +32,8 @@ readonly APT_PACKAGES=(postgresql python3 python3-venv caddy curl ca-certificate
 HOSTNAME_ARG=""
 ADDRESS_ARG=""
 VERSION=""
+ADMIN_OUTPUT=""
+MASTER_KEY_CREATED=0
 TARGET=""
 ACTIVATED=0
 
@@ -120,8 +125,31 @@ create_user_and_dirs() {
     useradd --system --home-dir "$DATA_DIR" --no-create-home --shell /usr/sbin/nologin \
       --user-group "$SERVICE_USER"
   fi
+  if ! getent group "$SECRETS_GROUP" >/dev/null; then
+    groupadd --system "$SECRETS_GROUP"
+  fi
+  usermod -a -G "$SECRETS_GROUP" "$SERVICE_USER"
   install -d -o root -g root -m 0755 "$PREFIX" "${PREFIX}/releases" "$CONFIG_DIR"
+  install -d -o root -g "$SECRETS_GROUP" -m 0750 "$SECRETS_DIR"
   install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 "$DATA_DIR"
+}
+
+create_master_key() {
+  if [[ -f "$MASTER_KEY" ]]; then
+    log "Master-Schlüssel vorhanden, wird beibehalten"
+    chown root:"$SECRETS_GROUP" "$MASTER_KEY"
+    chmod 0440 "$MASTER_KEY"
+    return
+  fi
+  log "Master-Schlüssel für gespeicherte Geheimnisse erzeugen"
+  local tmp
+  tmp="$(mktemp "${SECRETS_DIR}/.master.key.XXXXXX")"
+  head -c 32 /dev/urandom | base64 -w0 >"$tmp"
+  printf '\n' >>"$tmp"
+  chown root:"$SECRETS_GROUP" "$tmp"
+  chmod 0440 "$tmp"
+  mv -f "$tmp" "$MASTER_KEY"
+  MASTER_KEY_CREATED=1
 }
 
 install_release() {
@@ -170,6 +198,12 @@ run_migrations() {
   log "Datenbankmigrationen ausführen"
   (cd "$DATA_DIR" && runuser -u "$SERVICE_USER" -- env NEXORA_CONFIG_FILE="$CONFIG_FILE" \
     "${TARGET}/venv/bin/nexora-manage" migrate)
+}
+
+bootstrap_admin() {
+  log "Ersten Administrator anlegen (falls noch keine Benutzer existieren)"
+  ADMIN_OUTPUT="$(cd "$DATA_DIR" && runuser -u "$SERVICE_USER" -- env NEXORA_CONFIG_FILE="$CONFIG_FILE" \
+    "${TARGET}/venv/bin/nexora-manage" create-admin --username admin --if-no-users)"
 }
 
 activate_release() {
@@ -270,10 +304,12 @@ main() {
   check_release
   install_packages
   create_user_and_dirs
+  create_master_key
   install_release
   write_config
   setup_database
   run_migrations
+  bootstrap_admin
   activate_release
   install_service
   wait_for_api
@@ -288,6 +324,14 @@ main() {
   printf '                    (auf den Clients als vertrauenswürdige CA importieren)\n'
   printf '  Konfiguration:    %s\n' "$CONFIG_FILE"
   printf '  Logs:             journalctl -u nexora-api\n\n'
+  if [[ "$ADMIN_OUTPUT" == *Startpasswort* ]]; then
+    printf '%s\n\n' "$ADMIN_OUTPUT"
+  fi
+  if ((MASTER_KEY_CREATED)); then
+    warn "Neuer Master-Schlüssel: ${MASTER_KEY}"
+    warn "Bitte getrennt von Datenbank-Backups sichern. Ohne ihn sind gespeicherte"
+    warn "Geheimnisse (z. B. Zwei-Faktor-Schlüssel) nach einer Wiederherstellung unlesbar."
+  fi
 }
 
 main "$@"

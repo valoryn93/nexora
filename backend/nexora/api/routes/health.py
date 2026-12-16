@@ -25,7 +25,8 @@ class HealthResponse(BaseModel):
     database: Literal["ok", "unavailable"]
 
 
-@router.api_route("/health", methods=["GET", "HEAD"], response_model=HealthResponse)
+@router.get("/health", response_model=HealthResponse)
+@router.head("/health", response_model=HealthResponse, include_in_schema=False)
 async def health(request: Request, response: Response) -> HealthResponse:
     try:
         await ping(request.app.state.engine)

@@ -29,10 +29,13 @@ class NexoraError(Exception):
     code: ClassVar[str] = "internal_error"
     title: ClassVar[str] = "Interner Fehler"
 
-    def __init__(self, detail: str | None = None, **extra: Any) -> None:
+    def __init__(self, detail: str | None = None, *, commit: bool = False, **extra: Any) -> None:
         super().__init__(detail or self.title)
         self.detail = detail
         self.extra = extra
+        # True: die laufende Transaktion trotz Fehler festschreiben (z. B. Zähler
+        # für Fehlversuche und Audit-Einträge bei gescheiterter Anmeldung).
+        self.commit = commit
 
 
 class NotFoundError(NexoraError):
@@ -45,6 +48,64 @@ class ConflictError(NexoraError):
     status = HTTPStatus.CONFLICT
     code = "conflict"
     title = "Konflikt"
+
+
+class AuthenticationRequired(NexoraError):
+    status = HTTPStatus.UNAUTHORIZED
+    code = "unauthenticated"
+    title = "Anmeldung erforderlich"
+
+
+class InvalidCredentials(NexoraError):
+    status = HTTPStatus.UNAUTHORIZED
+    code = "invalid_credentials"
+    title = "Anmeldung fehlgeschlagen"
+
+
+class ForbiddenError(NexoraError):
+    status = HTTPStatus.FORBIDDEN
+    code = "forbidden"
+    title = "Keine Berechtigung"
+
+
+class PasswordChangeRequired(NexoraError):
+    status = HTTPStatus.FORBIDDEN
+    code = "password_change_required"
+    title = "Passwortänderung erforderlich"
+
+
+class CsrfError(NexoraError):
+    status = HTTPStatus.FORBIDDEN
+    code = "csrf_failed"
+    title = "Anfrage abgelehnt (CSRF-Schutz)"
+
+
+class ValidationFailed(NexoraError):
+    status = HTTPStatus.UNPROCESSABLE_ENTITY
+    code = "validation_failed"
+    title = "Ungültige Eingabe"
+
+
+class PreconditionRequired(NexoraError):
+    status = HTTPStatus.PRECONDITION_REQUIRED
+    code = "precondition_required"
+    title = "Versionsangabe erforderlich"
+
+
+class VersionConflict(NexoraError):
+    status = HTTPStatus.PRECONDITION_FAILED
+    code = "version_conflict"
+    title = "Datensatz wurde zwischenzeitlich geändert"
+
+
+class RateLimited(NexoraError):
+    status = HTTPStatus.TOO_MANY_REQUESTS
+    code = "rate_limited"
+    title = "Zu viele Anfragen"
+
+    def __init__(self, retry_after: int) -> None:
+        super().__init__("Bitte später erneut versuchen.")
+        self.retry_after = retry_after
 
 
 class ServiceUnavailableError(NexoraError):
@@ -72,7 +133,10 @@ async def _handle_nexora_error(_: Request, exc: Exception) -> JSONResponse:
         raise TypeError(type(exc).__name__)
     if exc.status >= HTTPStatus.INTERNAL_SERVER_ERROR:
         logger.error("Anfrage fehlgeschlagen: %s", exc.code, extra={"error_code": exc.code})
-    return problem(exc.status, exc.code, exc.title, exc.detail, **exc.extra)
+    response = problem(exc.status, exc.code, exc.title, exc.detail, **exc.extra)
+    if isinstance(exc, RateLimited):
+        response.headers["Retry-After"] = str(exc.retry_after)
+    return response
 
 
 async def _handle_http_error(_: Request, exc: Exception) -> JSONResponse:

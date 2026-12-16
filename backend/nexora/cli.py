@@ -1,11 +1,13 @@
 """Kommandozeile ``nexora-manage`` für Betrieb und Installation.
 
 Befehle:
-    serve         API-Server starten (von systemd aufgerufen)
-    migrate       Datenbank auf den neuesten Stand bringen
-    check-config  Konfiguration prüfen und (ohne Secrets) ausgeben
-    status        Version, Datenbankrevision und Installations-ID anzeigen
-    version       Version ausgeben
+    serve           API-Server starten (von systemd aufgerufen)
+    migrate         Datenbank auf den neuesten Stand bringen
+    check-config    Konfiguration prüfen und (ohne Secrets) ausgeben
+    status          Version, Datenbankrevision und Installations-ID anzeigen
+    create-admin    Administrator mit Startpasswort anlegen
+    reset-password  Startpasswort für einen Benutzer setzen (Notfallzugang)
+    version         Version ausgeben
 """
 
 from __future__ import annotations
@@ -15,7 +17,9 @@ import asyncio
 import json
 import logging
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from nexora import __version__
 from nexora.core.config import ConfigError, Settings, load_settings
@@ -28,19 +32,35 @@ EXIT_ERROR = 1
 EXIT_CONFIG = 2
 
 
-def _cmd_version() -> int:
-    print(__version__)
-    return EXIT_OK
+class CliError(Exception):
+    """Erwarteter Fehler mit verständlicher Meldung (ohne Traceback)."""
 
 
-def _cmd_check_config(settings: Settings) -> int:
+def _with_db[T](settings: Settings, work: Callable[[AsyncSession], Awaitable[T]]) -> T:
+    from nexora.db.session import create_engine
+
+    async def _run() -> T:
+        engine = create_engine(settings.database)
+        try:
+            factory = async_sessionmaker(engine, expire_on_commit=False)
+            async with factory() as db:
+                result = await work(db)
+                await db.commit()
+                return result
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(_run())
+
+
+def _cmd_check_config(settings: Settings, _: argparse.Namespace) -> int:
     data = settings.model_dump(mode="json")
     data["database"]["url"] = settings.database.masked_url()
     print(json.dumps(data, indent=2, ensure_ascii=False))
     return EXIT_OK
 
 
-def _cmd_migrate(settings: Settings) -> int:
+def _cmd_migrate(settings: Settings, _: argparse.Namespace) -> int:
     from nexora.db import migrate
 
     before = migrate.current_revision(settings)
@@ -51,28 +71,21 @@ def _cmd_migrate(settings: Settings) -> int:
     return EXIT_OK
 
 
-def _cmd_status(settings: Settings) -> int:
+def _cmd_status(settings: Settings, _: argparse.Namespace) -> int:
     from sqlalchemy import select
 
     from nexora.db import migrate
     from nexora.db.models.app_setting import INSTALLATION_ID_KEY, AppSetting
-    from nexora.db.session import create_engine
 
     revision = migrate.current_revision(settings)
 
-    async def _installation_id() -> str | None:
-        engine = create_engine(settings.database)
-        try:
-            async with engine.connect() as conn:
-                result = await conn.execute(
-                    select(AppSetting.value).where(AppSetting.key == INSTALLATION_ID_KEY)
-                )
-                value = result.scalar_one_or_none()
-                return None if value is None else str(value)
-        finally:
-            await engine.dispose()
+    async def _installation_id(db: AsyncSession) -> str | None:
+        value = (
+            await db.execute(select(AppSetting.value).where(AppSetting.key == INSTALLATION_ID_KEY))
+        ).scalar_one_or_none()
+        return None if value is None else str(value)
 
-    installation_id = asyncio.run(_installation_id()) if revision else None
+    installation_id = _with_db(settings, _installation_id) if revision else None
     print(
         json.dumps(
             {
@@ -86,7 +99,73 @@ def _cmd_status(settings: Settings) -> int:
     return EXIT_OK
 
 
-def _cmd_serve(settings: Settings) -> int:
+def _cmd_create_admin(settings: Settings, args: argparse.Namespace) -> int:
+    from sqlalchemy import func, select
+
+    from nexora.db.models import Role, User
+    from nexora.services import users
+
+    async def _create(db: AsyncSession) -> tuple[str, str] | None:
+        count = (await db.execute(select(func.count()).select_from(User))).scalar_one()
+        if count:
+            if args.if_no_users:
+                return None
+            if not args.force:
+                raise CliError(
+                    "Es gibt bereits Benutzer. Mit --force trotzdem einen Admin anlegen."
+                )
+        user, temp = await users.create_user(
+            db,
+            username=args.username,
+            display_name=args.display_name or args.username,
+            role=Role.ADMIN,
+            actor=None,
+            client=None,
+        )
+        return user.username, temp
+
+    result = _with_db(settings, _create)
+    if result is None:
+        print("Es gibt bereits Benutzer; es wurde kein Administrator angelegt.")
+        return EXIT_OK
+    username, temp = result
+    print(f"Administrator angelegt: {username}")
+    print(f"Startpasswort (einmalig, bei der ersten Anmeldung zu ändern): {temp}")
+    return EXIT_OK
+
+
+def _cmd_reset_password(settings: Settings, args: argparse.Namespace) -> int:
+    from sqlalchemy import select
+
+    from nexora.db.models import User
+    from nexora.security.secretbox import SecretBox, load_master_key
+    from nexora.services import users
+    from nexora.services.auth import AuthService, normalize_username
+    from nexora.services.secrets import SecretStore
+
+    master_key = load_master_key(
+        settings.security.master_key_file, enforce_permissions=settings.is_production
+    )
+    auth = AuthService(settings.security, SecretStore(SecretBox(master_key)))
+
+    async def _reset(db: AsyncSession) -> str:
+        name = normalize_username(args.username)
+        user = (await db.execute(select(User).where(User.username == name))).scalar_one_or_none()
+        if user is None:
+            raise CliError(f"Benutzer '{name}' nicht gefunden.")
+        temp = await users.reset_password(db, auth, user, actor=None, client=None)
+        if args.disable_totp:
+            await auth.clear_totp(db, user)
+        return temp
+
+    temp = _with_db(settings, _reset)
+    print(f"Neues Startpasswort für {args.username} (bei der Anmeldung zu ändern): {temp}")
+    if args.disable_totp:
+        print("Die Zwei-Faktor-Anmeldung wurde deaktiviert.")
+    return EXIT_OK
+
+
+def _cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
     import uvicorn
 
     from nexora.api.app import create_app
@@ -105,26 +184,53 @@ def _cmd_serve(settings: Settings) -> int:
     return EXIT_OK
 
 
-COMMANDS: dict[str, tuple[Callable[[Settings], int], str]] = {
-    "serve": (_cmd_serve, "API-Server starten"),
-    "migrate": (_cmd_migrate, "Datenbankmigrationen ausführen"),
-    "check-config": (_cmd_check_config, "Konfiguration prüfen und ausgeben"),
-    "status": (_cmd_status, "Version, Datenbankrevision und Installations-ID"),
-}
+Handler = Callable[[Settings, argparse.Namespace], int]
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, Handler]]:
     parser = argparse.ArgumentParser(prog="nexora-manage", description="Nexora-Verwaltung")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name, (_, help_text) in COMMANDS.items():
-        sub.add_parser(name, help=help_text)
-    sub.add_parser("version", help="Version ausgeben")
-    args = parser.parse_args(argv)
+    handlers: dict[str, Handler] = {}
 
+    def add(name: str, handler: Handler, help_text: str) -> argparse.ArgumentParser:
+        handlers[name] = handler
+        return sub.add_parser(name, help=help_text)
+
+    add("serve", _cmd_serve, "API-Server starten")
+    add("migrate", _cmd_migrate, "Datenbankmigrationen ausführen")
+    add("check-config", _cmd_check_config, "Konfiguration prüfen und ausgeben")
+    add("status", _cmd_status, "Version, Datenbankrevision und Installations-ID")
+
+    p = add("create-admin", _cmd_create_admin, "Administrator mit Startpasswort anlegen")
+    p.add_argument("--username", default="admin")
+    p.add_argument("--display-name", default=None)
+    group = p.add_mutually_exclusive_group()
+    group.add_argument(
+        "--if-no-users", action="store_true", help="nichts tun, wenn bereits Benutzer existieren"
+    )
+    group.add_argument(
+        "--force", action="store_true", help="auch anlegen, wenn bereits Benutzer existieren"
+    )
+
+    p = add("reset-password", _cmd_reset_password, "Startpasswort setzen (Notfallzugang)")
+    p.add_argument("username")
+    p.add_argument(
+        "--disable-totp",
+        action="store_true",
+        help="zusätzlich die Zwei-Faktor-Anmeldung deaktivieren",
+    )
+
+    sub.add_parser("version", help="Version ausgeben")
+    return parser, handlers
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser, handlers = _build_parser()
+    args = parser.parse_args(argv)
     if args.command == "version":
-        return _cmd_version()
-    handler, _ = COMMANDS[args.command]
+        print(__version__)
+        return EXIT_OK
 
     try:
         settings = load_settings()
@@ -134,9 +240,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     configure_logging(settings.logging)
     try:
-        return handler(settings)
+        return handlers[args.command](settings, args)
     except KeyboardInterrupt:
         return EXIT_OK
+    except CliError as exc:
+        print(f"Fehler: {exc}", file=sys.stderr)
+        return EXIT_ERROR
     except Exception as exc:
         logger.exception("Befehl '%s' fehlgeschlagen", args.command)
         print(f"Fehler: {type(exc).__name__}: {redact_text(str(exc))}", file=sys.stderr)

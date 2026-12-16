@@ -16,6 +16,8 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // HTTPS-Ursprung, damit jsdom __Host--Cookies (nur Secure) zulässt.
+    environmentOptions: { jsdom: { url: "https://localhost/" } },
     globals: true,
     setupFiles: ["./src/test-setup.ts"],
   },

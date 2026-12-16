@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import secrets
-from collections.abc import Iterator
 from pathlib import Path
 
 import asyncpg
@@ -13,24 +11,7 @@ from nexora import __version__
 from nexora.cli import EXIT_CONFIG, EXIT_ERROR, EXIT_OK, main
 from nexora.core.config import Settings
 from nexora.db import migrate
-from tests.conftest import ADMIN_DSN, _with_database, make_settings
-
-
-@pytest.fixture
-def fresh_db() -> Iterator[str]:
-    """Eigene, leere Datenbank für Migrationstests (unabhängig von der Session-DB)."""
-    name = f"nexora_mig_{secrets.token_hex(4)}"
-
-    async def _exec(sql: str) -> None:
-        conn = await asyncpg.connect(ADMIN_DSN)
-        try:
-            await conn.execute(sql)
-        finally:
-            await conn.close()
-
-    asyncio.run(_exec(f'CREATE DATABASE "{name}"'))
-    yield _with_database(ADMIN_DSN, name)
-    asyncio.run(_exec(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+from tests.conftest import make_settings
 
 
 def _fetch(dsn: str, sql: str) -> list[asyncpg.Record]:
@@ -44,11 +25,14 @@ def _fetch(dsn: str, sql: str) -> list[asyncpg.Record]:
     return asyncio.run(_run())
 
 
+HEAD = "0002_auth"
+
+
 def test_upgrade_downgrade_upgrade(fresh_db: str) -> None:
     settings = make_settings(fresh_db)
     assert migrate.current_revision(settings) is None
 
-    migrate.upgrade(settings)
+    migrate.upgrade(settings, "0001_initial")
     assert migrate.current_revision(settings) == "0001_initial"
     rows = _fetch(fresh_db, "SELECT value FROM app_setting WHERE key = 'installation_id'")
     first_id = json.loads(rows[0]["value"])
@@ -59,7 +43,56 @@ def test_upgrade_downgrade_upgrade(fresh_db: str) -> None:
     assert _fetch(fresh_db, "SELECT to_regclass('app_setting') AS t")[0]["t"] is None
 
     migrate.upgrade(settings)
-    assert migrate.current_revision(settings) == "0001_initial"
+    assert migrate.current_revision(settings) == HEAD
+    migrate.downgrade(settings, "0001_initial")
+    assert _fetch(fresh_db, "SELECT to_regclass('app_user') AS t")[0]["t"] is None
+    assert (
+        _fetch(fresh_db, "SELECT count(*) AS n FROM pg_type WHERE typname = 'user_role'")[0]["n"]
+        == 0
+    )
+    migrate.upgrade(settings)
+    assert migrate.current_revision(settings) == HEAD
+
+
+def test_models_match_migrations(fresh_db: str) -> None:
+    """Regressionsschutz: ORM-Modelle und Migrationen dürfen nicht auseinanderlaufen."""
+    from alembic.autogenerate import compare_metadata
+    from alembic.runtime.migration import MigrationContext
+    from sqlalchemy import Connection
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    import nexora.db.models  # noqa: F401
+    from nexora.db.base import Base
+
+    settings = make_settings(fresh_db)
+    migrate.upgrade(settings)
+
+    def _diff(conn: Connection) -> list[object]:
+        ctx = MigrationContext.configure(conn, opts={"compare_type": True})
+        return list(compare_metadata(ctx, Base.metadata))
+
+    async def _run() -> list[object]:
+        engine = create_async_engine(settings.database.url.get_secret_value())
+        try:
+            async with engine.connect() as conn:
+                return await conn.run_sync(_diff)
+        finally:
+            await engine.dispose()
+
+    assert asyncio.run(_run()) == []
+
+
+def test_audit_log_is_append_only(fresh_db: str) -> None:
+    migrate.upgrade(make_settings(fresh_db))
+    _fetch(fresh_db, "INSERT INTO audit_event (action) VALUES ('test.event')")
+    for sql in (
+        "UPDATE audit_event SET action = 'x'",
+        "DELETE FROM audit_event",
+        "TRUNCATE audit_event",
+    ):
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            _fetch(fresh_db, sql)
+    assert _fetch(fresh_db, "SELECT count(*) AS n FROM audit_event")[0]["n"] == 1
 
 
 def test_upgrade_is_idempotent(fresh_db: str) -> None:
@@ -98,11 +131,11 @@ def test_cli_migrate_and_status(
 ) -> None:
     monkeypatch.setenv("NEXORA_CONFIG_FILE", str(_write_config(tmp_path, fresh_db)))
     assert main(["migrate"]) == EXIT_OK
-    assert "0001_initial" in capsys.readouterr().out
+    assert HEAD in capsys.readouterr().out
 
     assert main(["status"]) == EXIT_OK
     status = json.loads(capsys.readouterr().out)
-    assert status["database_revision"] == "0001_initial"
+    assert status["database_revision"] == HEAD
     assert status["version"] == __version__
     assert len(status["installation_id"]) == 36
 

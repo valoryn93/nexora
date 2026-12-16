@@ -1,6 +1,6 @@
 [project]
 name = "nexora"
-version = "0.1.0"
+version = "0.2.0"
 description = "Nexora – selbst gehostete Dokumentations- und Wartungsplattform für das Homelab"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
@@ -13,6 +13,10 @@ dependencies = [
     "alembic>=1.14,<2.0",
     "pydantic>=2.10,<3.0",
     "pydantic-settings>=2.7,<3.0",
+    "argon2-cffi>=23.1,<26",
+    "cryptography>=50,<51",
+    "pyotp>=2.9,<3",
+    "segno>=1.6,<2",
 ]
 
 [project.scripts]
@@ -43,7 +47,7 @@ target-version = "py313"
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM", "PTH", "N"]
 # Deutsche Texte verwenden typografische Zeichen (–, „“).
-ignore = ["RUF001", "RUF002", "RUF003"]
+ignore = ["RUF001", "RUF002", "RUF003", "N818"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
@@ -68,6 +72,7 @@ addopts = "-ra --strict-markers"
 [tool.coverage.run]
 source = ["nexora"]
 branch = true
+concurrency = ["greenlet", "thread"]
 
 [tool.coverage.report]
 show_missing = true
