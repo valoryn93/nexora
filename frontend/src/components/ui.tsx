@@ -59,7 +59,7 @@ export function Alert({
   kind = "error",
   children,
 }: {
-  kind?: "error" | "success" | "info";
+  kind?: "error" | "success" | "info" | "warning";
   children: ReactNode;
 }) {
   const style = {
@@ -67,6 +67,8 @@ export function Alert({
     success:
       "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
     info: "border-sky-300 bg-sky-50 text-sky-900 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100",
+    warning:
+      "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100",
   }[kind];
   return (
     <div role={kind === "error" ? "alert" : "status"} className={`rounded-lg border px-3 py-2 text-sm ${style}`}>

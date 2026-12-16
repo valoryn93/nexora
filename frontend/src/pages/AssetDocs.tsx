@@ -1,0 +1,359 @@
+/** Dokumentation, Dienste und Zugangsreferenzen – am Asset und als Gesamtliste. */
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "react-router";
+import { api, errorMessage } from "../api/client";
+import { safeHref, type AccessEntry, type AssetDocument, type ServiceEntry } from "../api/docs";
+import type { AssetDetail, AssetPage } from "../api/inventory";
+import { useAuth } from "../auth/AuthContext";
+import Markdown from "../components/Markdown";
+import { Alert, Badge, Button, Card, DetailRow, Field, Select, TextArea, formatDateTime } from "../components/ui";
+
+function Url({ url }: { url: string | null }) {
+  const href = safeHref(url);
+  if (!url) return <>–</>;
+  return href ? (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="break-all text-sky-700 underline dark:text-sky-400">{url}</a>
+  ) : (
+    <span className="break-all font-mono text-xs">{url}</span>
+  );
+}
+
+function AssetPicker({ value, onChange, optional }: { value: string; onChange: (v: string) => void; optional?: boolean }) {
+  const assets = useQuery({ queryKey: ["assets", "all"], queryFn: () => api.get<AssetPage>("/assets", { query: { limit: 500 } }) });
+  return (
+    <Select label="Asset" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{optional ? "– allgemein –" : "– wählen –"}</option>
+      {assets.data?.items.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+    </Select>
+  );
+}
+
+// ------------------------------------------------------------------ Dokumentation
+
+export function DocTab({ assetId, admin }: { assetId: string; admin: boolean }) {
+  const queryClient = useQueryClient();
+  const doc = useQuery({ queryKey: ["doc", assetId], queryFn: () => api.get<AssetDocument>(`/assets/${assetId}/doc`) });
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (doc.isPending) return <p className="text-sm">Wird geladen …</p>;
+  if (doc.error) return <Alert>{errorMessage(doc.error)}</Alert>;
+  const data = doc.data;
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    try {
+      await api.put(`/assets/${assetId}/doc`, { content: draft ?? "" }, { headers: { "If-Match": `"${data.version}"` } });
+      await queryClient.invalidateQueries({ queryKey: ["doc", assetId] });
+      setDraft(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+
+  if (draft !== null) {
+    return (
+      <Card title="Dokumentation bearbeiten">
+        {error && <div className="mb-3"><Alert>{error}</Alert></div>}
+        <form onSubmit={save} className="flex flex-col gap-3">
+          <TextArea label="Text (Markdown)" rows={18} value={draft} onChange={(e) => setDraft(e.target.value)} className="font-mono" />
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Markdown: # Überschrift, **fett**, - Liste, [Link](https://…), Tabellen. HTML und Bilder werden nicht angezeigt.
+            Keine Passwörter eintragen.
+          </p>
+          <div className="flex gap-2">
+            <Button type="submit">Speichern</Button>
+            <Button variant="secondary" onClick={() => setDraft(null)}>Abbrechen</Button>
+          </div>
+        </form>
+      </Card>
+    );
+  }
+  return (
+    <Card
+      title="Dokumentation"
+      actions={admin ? <Button variant="secondary" onClick={() => setDraft(data.content)}>Bearbeiten</Button> : undefined}
+    >
+      {data.content ? <Markdown text={data.content} /> : <p className="text-sm text-slate-600 dark:text-slate-400">Noch keine Dokumentation.</p>}
+      {data.updated_at && <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">Zuletzt geändert: {formatDateTime(data.updated_at)}</p>}
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ Dienste
+
+type ServiceForm = { asset_id: string; name: string; url: string; port: string; protocol: string; description: string };
+const EMPTY_SERVICE: ServiceForm = { asset_id: "", name: "", url: "", port: "", protocol: "", description: "" };
+
+export function ServicesCard({ assetId, admin }: { assetId?: string; admin: boolean }) {
+  const queryClient = useQueryClient();
+  const services = useQuery({
+    queryKey: ["services", assetId ?? "all"],
+    queryFn: () => api.get<ServiceEntry[]>("/services", assetId ? { query: { asset_id: assetId } } : undefined),
+  });
+  const [form, setForm] = useState<ServiceForm | null>(null);
+  const [editing, setEditing] = useState<ServiceEntry | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["services"] });
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!form) return;
+    setError(null);
+    const port = form.port.trim() ? Number(form.port) : null;
+    const body = {
+      name: form.name.trim(),
+      url: form.url.trim() || null,
+      port: port !== null && Number.isInteger(port) ? port : port === null ? null : -1,
+      protocol: form.protocol || null,
+      description: form.description.trim() || null,
+    };
+    try {
+      if (editing) {
+        await api.patch(`/services/${editing.id}`, body, { headers: { "If-Match": `"${editing.version}"` } });
+      } else {
+        await api.post("/services", { ...body, asset_id: assetId ?? form.asset_id });
+      }
+      setForm(null);
+      setEditing(null);
+      await refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+
+  return (
+    <Card
+      title="Dienste"
+      actions={admin && !form ? <Button variant="secondary" onClick={() => { setEditing(null); setForm(EMPTY_SERVICE); }}>Dienst hinzufügen</Button> : undefined}
+    >
+      {error && <div className="mb-3"><Alert>{error}</Alert></div>}
+      {form && (
+        <form onSubmit={submit} aria-label="Dienst" className="mb-4 grid gap-3 sm:grid-cols-2">
+          {!assetId && !editing && <AssetPicker value={form.asset_id} onChange={(v) => setForm({ ...form, asset_id: v })} />}
+          <Field label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          <Field label="Adresse" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} hint="z. B. https://cloud.lan" />
+          <Field label="Port" type="number" min={1} max={65535} value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} />
+          <Select label="Protokoll" value={form.protocol} onChange={(e) => setForm({ ...form, protocol: e.target.value })}>
+            <option value="">–</option>
+            <option value="https">HTTPS</option>
+            <option value="http">HTTP</option>
+            <option value="tcp">TCP</option>
+            <option value="udp">UDP</option>
+          </Select>
+          <TextArea label="Beschreibung" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          <div className="flex items-end gap-2">
+            <Button type="submit" disabled={!form.name.trim() || (!assetId && !editing && !form.asset_id)}>Speichern</Button>
+            <Button variant="secondary" onClick={() => { setForm(null); setEditing(null); }}>Abbrechen</Button>
+          </div>
+        </form>
+      )}
+      {services.data?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-400">Keine Dienste erfasst.</p>}
+      <ul className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
+        {services.data?.map((s) => (
+          <li key={s.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
+            <div className="min-w-0">
+              <p className="font-medium">
+                {s.name}
+                {s.protocol && <span className="ml-2"><Badge>{s.protocol.toUpperCase()}{s.port ? ` ${s.port}` : ""}</Badge></span>}
+              </p>
+              {!assetId && <p className="text-xs"><Link to={`/assets/${s.asset.id}`} className="text-sky-700 underline dark:text-sky-400">{s.asset.name}</Link></p>}
+              {s.url && <p><Url url={s.url} /></p>}
+              {s.description && <p className="text-slate-600 dark:text-slate-400">{s.description}</p>}
+            </div>
+            {admin && (
+              <div className="flex gap-1">
+                <Button variant="ghost" className="min-h-8 px-2" onClick={() => {
+                  setEditing(s);
+                  setForm({ asset_id: s.asset.id, name: s.name, url: s.url ?? "", port: s.port ? String(s.port) : "", protocol: s.protocol ?? "", description: s.description ?? "" });
+                }}>Bearbeiten</Button>
+                <Button variant="ghost" className="min-h-8 px-2" onClick={async () => {
+                  if (!window.confirm(`Dienst ${s.name} entfernen?`)) return;
+                  try { await api.delete(`/services/${s.id}`); await refresh(); } catch (err) { setError(errorMessage(err)); }
+                }}>Entfernen</Button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ Zugangsreferenzen
+
+type AccessForm = { asset_id: string; name: string; username: string; url: string; storage_location: string; notes: string };
+const EMPTY_ACCESS: AccessForm = { asset_id: "", name: "", username: "", url: "", storage_location: "", notes: "" };
+
+export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolean }) {
+  const queryClient = useQueryClient();
+  const refs = useQuery({
+    queryKey: ["access", assetId ?? "all"],
+    queryFn: () => api.get<AccessEntry[]>("/access-refs", assetId ? { query: { asset_id: assetId } } : undefined),
+  });
+  const [form, setForm] = useState<AccessForm | null>(null);
+  const [editing, setEditing] = useState<AccessEntry | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["access"] });
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!form) return;
+    setError(null);
+    const body = {
+      name: form.name.trim(),
+      username: form.username.trim() || null,
+      url: form.url.trim() || null,
+      storage_location: form.storage_location.trim() || null,
+      notes: form.notes.trim() || null,
+      ...(assetId ? {} : { asset_id: form.asset_id || null }),
+    };
+    try {
+      if (editing) {
+        await api.patch(`/access-refs/${editing.id}`, body, { headers: { "If-Match": `"${editing.version}"` } });
+      } else {
+        await api.post("/access-refs", { ...body, asset_id: assetId ?? (form.asset_id || null) });
+      }
+      setForm(null);
+      setEditing(null);
+      await refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+
+  return (
+    <Card
+      title="Zugänge"
+      actions={admin && !form ? <Button variant="secondary" onClick={() => { setEditing(null); setForm(EMPTY_ACCESS); }}>Zugang hinzufügen</Button> : undefined}
+    >
+      <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">
+        Nexora speichert keine Passwörter – nur, wo ein Zugang zu finden ist (z. B. Eintrag im Passwortmanager).
+      </p>
+      {error && <div className="mb-3"><Alert>{error}</Alert></div>}
+      {form && (
+        <form onSubmit={submit} aria-label="Zugang" className="mb-4 grid gap-3 sm:grid-cols-2">
+          {!assetId && <AssetPicker value={form.asset_id} onChange={(v) => setForm({ ...form, asset_id: v })} optional />}
+          <Field label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} hint="z. B. Web-Oberfläche" required />
+          <Field label="Benutzername" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" />
+          <Field label="Adresse" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} hint="https://… oder ssh://…" />
+          <Field label="Ablageort" value={form.storage_location} onChange={(e) => setForm({ ...form, storage_location: e.target.value })} hint="z. B. Vaultwarden › Homelab › OPNsense" />
+          <TextArea label="Notizen" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          <div className="flex items-end gap-2">
+            <Button type="submit" disabled={!form.name.trim()}>Speichern</Button>
+            <Button variant="secondary" onClick={() => { setForm(null); setEditing(null); }}>Abbrechen</Button>
+          </div>
+        </form>
+      )}
+      {refs.data?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-400">Keine Zugänge erfasst.</p>}
+      <ul className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
+        {refs.data?.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
+            <dl className="min-w-0 flex-1">
+              <p className="font-medium">{r.name}</p>
+              {!assetId && (
+                <p className="text-xs">
+                  {r.asset ? <Link to={`/assets/${r.asset.id}`} className="text-sky-700 underline dark:text-sky-400">{r.asset.name}</Link> : "allgemein"}
+                </p>
+              )}
+              {r.username && <DetailRow label="Benutzer"><span className="font-mono">{r.username}</span></DetailRow>}
+              {r.url && <DetailRow label="Adresse"><Url url={r.url} /></DetailRow>}
+              {r.storage_location && <DetailRow label="Ablageort">{r.storage_location}</DetailRow>}
+              {r.notes && <DetailRow label="Notizen"><span className="whitespace-pre-wrap">{r.notes}</span></DetailRow>}
+            </dl>
+            {admin && (
+              <div className="flex gap-1">
+                <Button variant="ghost" className="min-h-8 px-2" onClick={() => {
+                  setEditing(r);
+                  setForm({ asset_id: r.asset?.id ?? "", name: r.name, username: r.username ?? "", url: r.url ?? "", storage_location: r.storage_location ?? "", notes: r.notes ?? "" });
+                }}>Bearbeiten</Button>
+                <Button variant="ghost" className="min-h-8 px-2" onClick={async () => {
+                  if (!window.confirm(`Zugang ${r.name} entfernen?`)) return;
+                  try { await api.delete(`/access-refs/${r.id}`); await refresh(); } catch (err) { setError(errorMessage(err)); }
+                }}>Entfernen</Button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ Home Assistant
+
+type HaDevice = { name: string; manufacturer: string | null; model: string | null; area: string | null; entities: number };
+type HaEntity = { entity_id: string; name: string | null; domain: string; state: string | null };
+
+export function HomeAssistantInfo({ detail }: { detail: AssetDetail }) {
+  const f = Object.fromEntries(detail.facts.map((x) => [x.key, x.value])) as Record<string, unknown>;
+  const [query, setQuery] = useState("");
+  if (f["ha.version"] === undefined) {
+    return <Alert kind="info">Noch keine Daten. Lege unter <Link to="/discovery" className="underline">Discovery</Link> eine Home-Assistant-Quelle an.</Alert>;
+  }
+  const list = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+  const integrations = list<string>(f["ha.integrations"]);
+  const devices = list<HaDevice>(f["ha.devices"]);
+  const entities = list<HaEntity>(f["ha.entities"]);
+  const needle = query.trim().toLowerCase();
+  const shown = needle
+    ? entities.filter((e) => e.entity_id.includes(needle) || (e.name ?? "").toLowerCase().includes(needle))
+    : entities;
+  return (
+    <>
+      <Card title="Home Assistant">
+        <dl className="divide-y divide-slate-200 dark:divide-slate-800">
+          <DetailRow label="Version">{String(f["ha.version"])}</DetailRow>
+          <DetailRow label="Ort">{String(f["ha.location_name"] ?? "–")}</DetailRow>
+          <DetailRow label="Entitäten">
+            {String(f["ha.entity_count"] ?? 0)}
+            {Number(f["ha.unavailable_entities"] ?? 0) > 0 && <span className="ml-2"><Badge tone="warn">{String(f["ha.unavailable_entities"])} nicht verfügbar</Badge></span>}
+          </DetailRow>
+          <DetailRow label="Geräte">{String(f["ha.device_count"] ?? "–")}</DetailRow>
+          <DetailRow label="Bereiche">{list<string>(f["ha.areas"]).join(", ") || "–"}</DetailRow>
+          <DetailRow label={`Integrationen (${integrations.length})`}>{integrations.join(", ") || "–"}</DetailRow>
+        </dl>
+      </Card>
+      {devices.length > 0 && (
+        <Card title={`Geräte (${devices.length})`}>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead><tr className="text-xs text-slate-600 dark:text-slate-400"><th className="py-1 pr-3">Gerät</th><th className="pr-3">Bereich</th><th className="pr-3">Hersteller / Modell</th><th>Entitäten</th></tr></thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {devices.map((d, i) => (
+                  <tr key={`${d.name}-${i}`}><td className="py-1 pr-3">{d.name}</td><td className="pr-3">{d.area ?? "–"}</td><td className="pr-3">{[d.manufacturer, d.model].filter(Boolean).join(" ") || "–"}</td><td>{d.entities}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+      <Card title={`Entitäten (${entities.length})`}>
+        <Field label="Suchen" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <ul className="mt-3 max-h-96 divide-y divide-slate-200 overflow-y-auto text-sm dark:divide-slate-800">
+          {shown.slice(0, 500).map((e) => (
+            <li key={e.entity_id} className="flex justify-between gap-2 py-1">
+              <span className="min-w-0"><span className="font-mono text-xs">{e.entity_id}</span>{e.name && <span className="ml-2">{e.name}</span>}</span>
+              <span className={e.state === "unavailable" ? "text-amber-700 dark:text-amber-300" : "text-slate-600 dark:text-slate-400"}>{e.state}</span>
+            </li>
+          ))}
+        </ul>
+        {shown.length > 500 && <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">Die ersten 500 von {shown.length} Treffern; Suche eingrenzen.</p>}
+      </Card>
+    </>
+  );
+}
+
+export function ServicesPage() {
+  return <AdminAware render={(admin) => (<><h1 className="text-2xl font-semibold tracking-tight">Dienste</h1><ServicesCard admin={admin} /></>)} />;
+}
+
+export function AccessPage() {
+  return <AdminAware render={(admin) => (<><h1 className="text-2xl font-semibold tracking-tight">Zugänge</h1><AccessCard admin={admin} /></>)} />;
+}
+
+function AdminAware({ render }: { render: (admin: boolean) => ReactNode }) {
+  const { me } = useAuth();
+  return <>{render(me?.role === "admin")}</>;
+}

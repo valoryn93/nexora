@@ -17,6 +17,7 @@ import { CandidatesPage, SourceFormPage, SourcesPage } from "./pages/DiscoveryPa
 import LoginPage from "./pages/LoginPage";
 import ClientsPage from "./pages/ClientsPage";
 import SnmpPage from "./pages/SnmpPage";
+import { AccessPage, ServicesPage } from "./pages/AssetDocs";
 import ScanPage from "./pages/ScanPage";
 import SshPage from "./pages/SshPage";
 import TopologyPage from "./pages/TopologyPage";
@@ -102,6 +103,8 @@ export function AppRoutes() {
         <Route path="clients" element={<ClientsPage />} />
         <Route path="scan" element={<ScanPage />} />
         <Route path="topologie" element={<TopologyPage />} />
+        <Route path="dienste" element={<ServicesPage />} />
+        <Route path="zugaenge" element={<AccessPage />} />
         <Route path="jobs" element={<JobsPage />} />
         <Route path="jobs/:id" element={<JobDetailPage />} />
         <Route

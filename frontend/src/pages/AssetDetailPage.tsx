@@ -14,14 +14,17 @@ import {
 import { formatBytes, isBackup } from "../api/discovery";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, DetailRow, Field, formatDateTime } from "../components/ui";
+import { AccessCard, DocTab, HomeAssistantInfo, ServicesCard } from "./AssetDocs";
 import { LinksCard, NetworkCard, SnmpCard, SshCard, SystemTab } from "./AssetSystem";
 import { statusTone } from "./AssetsPage";
 
 const SSH_TYPES = ["pve_node", "pbs", "lxc", "vm", "server", "nas", "other"];
 
-type Tab = "overview" | "system" | "network" | "facts" | "history";
+type Tab = "overview" | "doc" | "services" | "system" | "network" | "facts" | "history";
 const TABS: [Tab, string][] = [
   ["overview", "Übersicht"],
+  ["doc", "Dokumentation"],
+  ["services", "Dienste & Zugänge"],
   ["system", "System"],
   ["network", "Schnittstellen"],
   ["facts", "Eigenschaften"],
@@ -379,9 +382,16 @@ export default function AssetDetailPage() {
         ))}
       </div>
       {tab === "overview" && <Overview detail={detail.data} />}
+      {tab === "doc" && <DocTab assetId={a.id} admin={admin} />}
+      {tab === "services" && (
+        <>
+          <ServicesCard assetId={a.id} admin={admin} />
+          <AccessCard assetId={a.id} admin={admin} />
+        </>
+      )}
       {tab === "system" && (
         <>
-          <SystemTab detail={detail.data} />
+          {a.asset_type === "home_assistant" ? <HomeAssistantInfo detail={detail.data} /> : <SystemTab detail={detail.data} />}
           <LinksCard assetId={a.id} />
           <SnmpCard assetId={a.id} admin={admin} />
           {SSH_TYPES.includes(a.asset_type) && <SshCard assetId={a.id} admin={admin} />}

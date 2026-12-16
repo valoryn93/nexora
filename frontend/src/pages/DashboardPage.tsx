@@ -4,6 +4,7 @@ import { api, errorMessage } from "../api/client";
 import { fetchHealth } from "../api/health";
 import { ASSET_TYPE_LABEL, type AssetType, type Summary, type SystemStatus } from "../api/inventory";
 import { useAuth } from "../auth/AuthContext";
+import type { HomelabWarning } from "../api/docs";
 import { Alert, Badge, Button, Card, formatDateTime } from "../components/ui";
 
 function StatusRow({ label, ok, text }: { label: string; ok: boolean; text: string }) {
@@ -82,6 +83,7 @@ export default function DashboardPage() {
   const notice = (location.state as { notice?: string } | null)?.notice;
   const health = useQuery({ queryKey: ["health"], queryFn: ({ signal }) => fetchHealth(signal) });
   const summary = useQuery({ queryKey: ["system", "summary"], queryFn: () => api.get<Summary>("/system/summary") });
+  const warnings = useQuery({ queryKey: ["warnings"], queryFn: () => api.get<HomelabWarning[]>("/warnings") });
   const types = Object.entries(summary.data?.assets_by_type ?? {}) as [AssetType, number][];
   const total = types.reduce((sum, [, n]) => sum + n, 0);
 
@@ -130,6 +132,22 @@ export default function DashboardPage() {
             {summary.data.missing_assets} Asset(s) wurden von der Discovery nicht mehr gefunden.
           </Link>
         </Alert>
+      )}
+      {warnings.data && warnings.data.length > 0 && (
+        <Card title={`Hinweise (${warnings.data.length})`}>
+          <ul className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
+            {warnings.data.map((w, i) => (
+              <li key={`${w.code}-${w.asset_id ?? i}`} className="flex flex-wrap items-start gap-2 py-1.5">
+                <Badge tone={w.severity === "critical" ? "bad" : "warn"}>{w.severity === "critical" ? "Kritisch" : "Warnung"}</Badge>
+                <span className="min-w-0 flex-1">
+                  {w.asset_id && <Link to={`/assets/${w.asset_id}`} className="font-medium underline">{w.asset_name}</Link>}
+                  {w.asset_id && ": "}
+                  {w.message}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
       {types.length > 0 && (
         <Card title="Assets nach Typ">

@@ -1,8 +1,8 @@
 /** Typen, Beschriftungen und Hilfstexte für die Discovery (Proxmox VE, PBS). */
 import type { AssetRef } from "./inventory";
 
-export type SourceKind = "pve" | "pbs" | "opnsense";
-export type TlsMode = "pinned" | "system_ca";
+export type SourceKind = "pve" | "pbs" | "opnsense" | "homeassistant";
+export type TlsMode = "pinned" | "system_ca" | "none";
 export type RunStatus = "succeeded" | "partial" | "failed";
 export type CandidateStatus = "pending" | "ignored";
 
@@ -10,9 +10,10 @@ export const SOURCE_KIND_LABEL: Record<SourceKind, string> = {
   pve: "Proxmox VE",
   pbs: "Proxmox Backup Server",
   opnsense: "OPNsense",
+  homeassistant: "Home Assistant",
 };
 
-export const DEFAULT_PORT: Record<SourceKind, number> = { pve: 8006, pbs: 8007, opnsense: 443 };
+export const DEFAULT_PORT: Record<SourceKind, number> = { pve: 8006, pbs: 8007, opnsense: 443, homeassistant: 8123 };
 
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   succeeded: "Erfolgreich",
@@ -26,6 +27,7 @@ export const CANDIDATE_TYPE_LABEL: Record<string, string> = {
   lxc: "LXC-Container",
   pbs: "Proxmox Backup Server",
   firewall: "Firewall",
+  home_assistant: "Home Assistant",
 };
 
 export type Source = {
@@ -119,6 +121,14 @@ export function formatBytes(value: number | null | undefined): string {
 
 /** Befehle zum Anlegen eines reinen Lese-Tokens (auf dem Host als root auszuführen). */
 export function tokenCommands(kind: SourceKind): string {
+  if (kind === "homeassistant") {
+    return [
+      "In Home Assistant: Profil (unten links) → Sicherheit → Langlebige Zugangstoken → Token erstellen",
+      "Name z. B. „Nexora“; den angezeigten Token hier als Token eintragen.",
+      "Für Bereiche und Geräte braucht das Token einen Administrator-Benutzer.",
+      "Ohne Admin-Rechte liest Nexora nur Version, Integrationen und Entitäten.",
+    ].join("\n");
+  }
   if (kind === "opnsense") {
     return [
       "System → Zugang → Benutzer: Benutzer „nexora“ anlegen (Anmeldung an der Oberfläche nicht nötig)",
@@ -147,6 +157,7 @@ export function tokenCommands(kind: SourceKind): string {
 }
 
 export function fingerprintCommand(kind: SourceKind): string {
+  if (kind === "homeassistant") return "openssl s_client -connect <host>:8123 </dev/null | openssl x509 -noout -fingerprint -sha256";
   if (kind === "opnsense") return "openssl x509 -in /var/etc/cert.pem -noout -fingerprint -sha256";
   return kind === "pve"
     ? "openssl x509 -in /etc/pve/local/pve-ssl.pem -noout -fingerprint -sha256"
