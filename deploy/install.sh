@@ -489,6 +489,27 @@ bootstrap_admin() {
     "${TARGET}/venv/bin/nexora-manage" create-admin --username admin --if-no-users)"
 }
 
+install_cli_wrapper() {
+  # Bequemer Aufruf: "sudo nexora-manage <befehl>" läuft als Dienstbenutzer
+  log "Befehl nexora-manage einrichten"
+  local tmp
+  tmp="$(mktemp)"
+  cat >"$tmp" <<WRAPPER
+#!/bin/sh
+# Von install.sh angelegt: ruft nexora-manage als Dienstbenutzer auf.
+set -eu
+if [ "\$(id -u)" -ne 0 ]; then
+  echo "Bitte mit sudo bzw. als root aufrufen." >&2
+  exit 1
+fi
+cd ${DATA_DIR}
+exec runuser -u ${SERVICE_USER} -- env NEXORA_CONFIG_FILE=${CONFIG_FILE} \\
+  ${PREFIX}/current/venv/bin/nexora-manage "\$@"
+WRAPPER
+  install -o root -g root -m 0755 "$tmp" "${NEXORA_INSTALL_ROOT:-}/usr/local/sbin/nexora-manage"
+  rm -f "$tmp"
+}
+
 activate_release() {
   log "Version ${VERSION} aktivieren"
   ln -sfn "releases/$(basename "$TARGET")" "${PREFIX}/current.new"
@@ -604,6 +625,7 @@ main() {
   grant_worker_privileges
   bootstrap_admin
   activate_release
+  install_cli_wrapper
   install_service
   wait_for_api
   configure_caddy

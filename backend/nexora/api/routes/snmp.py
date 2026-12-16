@@ -31,7 +31,7 @@ Priv = Literal["AES", "AES-256", "DES"]
 
 class ProfileIn(Input):
     name: Name
-    snmp_version: Literal["2c", "3"]
+    snmp_version: Literal["1", "2c", "3"]
     community: Secret | None = None
     username: Annotated[str, StringConstraints(max_length=64)] | None = None
     auth_protocol: Auth | None = None
@@ -42,7 +42,7 @@ class ProfileIn(Input):
 
 class ProfileUpdateIn(Input):
     name: Name | None = None
-    snmp_version: Literal["2c", "3"] | None = None
+    snmp_version: Literal["1", "2c", "3"] | None = None
     community: Secret | None = None
     username: Annotated[str, StringConstraints(max_length=64)] | None = None
     auth_protocol: Auth | None = None

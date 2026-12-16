@@ -4,7 +4,7 @@ import type { AssetRef, AssetType } from "./inventory";
 export type SnmpProfile = {
   id: string;
   name: string;
-  snmp_version: "2c" | "3";
+  snmp_version: "1" | "2c" | "3";
   username: string | null;
   auth_protocol: string | null;
   priv_protocol: string | null;

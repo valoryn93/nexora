@@ -3,7 +3,7 @@
 Selbst gehostete Plattform, die das Homelab weitgehend automatisch dokumentiert
 und in einer späteren Ausbaustufe Wartung und Updates steuert.
 
-**Stand:** Version 0.6.0 – Phase 6 (OPNsense, SNMP/LLDP, Netzwerk-Clients).
+**Stand:** Version 0.6.1 – Phase 6 (OPNsense, SNMP/LLDP, Netzwerk-Clients).
 Verfügbar sind Anmeldung mit optionaler Zwei-Faktor-Anmeldung, Benutzer- und
 Rechteverwaltung, Audit-Log, Assets, Schnittstellen, IP-Adressen und Netze mit
 Änderungshistorie, die Job-Engine mit Worker-Dienst sowie die automatische
@@ -16,8 +16,8 @@ per SNMP mit LLDP und MAC-Tabellen und Netze, DHCP-Leases und ARP aus der OPNsen
 Empfohlen ist ein unprivilegierter LXC mit 2 vCPU, 2 GB RAM und 16 GB Disk.
 
 ```bash
-unzip nexora-0.6.0.zip
-cd nexora-0.6.0
+unzip nexora-0.6.1.zip
+cd nexora-0.6.1
 sudo ./install.sh
 ```
 
@@ -91,6 +91,17 @@ und bestätigen.
    Mehrfachauswahl mit einem Profil einschalten.
 3. LLDP-Nachbarn, die noch kein Asset sind, schlägt Nexora unter *Per LLDP
    entdeckt* zum Hinzufügen vor.
+
+**Wenn ein Gerät nicht antwortet:** SNMP-Geräte schweigen bei jedem Fehler.
+Version und Verfahren müssen exakt zu den Einstellungen am Gerät passen (viele
+Drucker können nur v1, viele Geräte kein SHA-256). Im Nexora-LXC prüfen:
+
+    sudo nexora-manage snmp-test 192.168.10.50 --community public
+    sudo nexora-manage snmp-test 192.168.10.50 --profile "Switches v3"
+
+Antwortet keine Version, liegt es am Netz oder am Gerät: SNMP aktiv?
+Zugriffsliste am Gerät mit der Adresse von Nexora? Firewall-Regel für UDP 161
+vom Nexora-LXC zum Gerät?
 
 **Master-Schlüssel sichern:** `/etc/nexora/secrets/master.key` verschlüsselt
 gespeicherte Geheimnisse (z. B. Zwei-Faktor-Schlüssel). Bitte getrennt von

@@ -35,7 +35,7 @@ class SnmpProfile(Base):
     __tablename__ = "snmp_profile"
     __table_args__ = (
         UniqueConstraint("name", name="uq_snmp_profile_name"),
-        CheckConstraint("snmp_version IN ('2c', '3')", name="version_values"),
+        CheckConstraint("snmp_version IN ('1', '2c', '3')", name="version_values"),
         CheckConstraint(
             "auth_protocol IS NULL OR auth_protocol IN ('SHA', 'SHA-256', 'SHA-512', 'MD5')",
             name="auth_values",

@@ -10,7 +10,7 @@ import { Alert, Badge, Button, Card, DetailRow, Field, Select, formatDateTime } 
 
 type ProfileForm = {
   name: string;
-  snmp_version: "2c" | "3";
+  snmp_version: "1" | "2c" | "3";
   community: string;
   username: string;
   auth_protocol: string;
@@ -24,7 +24,8 @@ const EMPTY_PROFILE: ProfileForm = {
   snmp_version: "3",
   community: "",
   username: "",
-  auth_protocol: "SHA-256",
+  // SHA-1/AES-128 beherrschen fast alle Geräte; stärkere Verfahren wählen, wo möglich
+  auth_protocol: "SHA",
   auth_key: "",
   priv_protocol: "AES",
   priv_key: "",
@@ -35,7 +36,7 @@ function profilePayload(f: ProfileForm, editing: boolean): Record<string, unknow
   const secret = (key: "community" | "auth_key" | "priv_key") => {
     if (f[key] || !editing) body[key] = f[key] || null;
   };
-  if (f.snmp_version === "2c") {
+  if (f.snmp_version !== "3") {
     secret("community");
   } else {
     body.username = f.username.trim();
@@ -90,17 +91,22 @@ function ProfilesCard({ admin }: { admin: boolean }) {
       actions={admin && !form ? <Button variant="secondary" onClick={() => { setEditing(null); setForm(EMPTY_PROFILE); }}>Profil anlegen</Button> : undefined}
     >
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
-      {profiles.data?.length === 0 && !form && <p className="text-sm text-slate-600 dark:text-slate-400">Noch kein Profil. Empfohlen ist SNMP v3 mit Authentifizierung und Verschlüsselung.</p>}
+      {profiles.data?.length === 0 && !form && <p className="text-sm text-slate-600 dark:text-slate-400">Noch kein Profil. Empfohlen ist SNMP v3 mit Authentifizierung und Verschlüsselung, sofern das Gerät es kann.</p>}
+      <p className="mb-3 text-xs text-slate-600 dark:text-slate-400">
+        Version und Verfahren müssen exakt zu den SNMP-Einstellungen des Geräts passen – sonst antwortet es nicht. Im Nexora-LXC prüfst
+        du ein Gerät mit <code>sudo nexora-manage snmp-test &lt;IP&gt; --community &lt;Wert&gt;</code> (testet v1 und v2c) oder
+        <code> --profile &lt;Name&gt;</code>.
+      </p>
       <ul className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
         {profiles.data?.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <span>
               <span className="font-medium">{p.name}</span>
               <span className="ml-2 text-slate-600 dark:text-slate-400">
-                {p.snmp_version === "2c" ? "v2c (Community)" : `v3 · ${p.username} · ${p.auth_protocol ?? "ohne Auth"} / ${p.priv_protocol ?? "ohne Verschlüsselung"}`}
+                {p.snmp_version !== "3" ? `v${p.snmp_version} (Community)` : `v3 · ${p.username} · ${p.auth_protocol ?? "ohne Auth"} / ${p.priv_protocol ?? "ohne Verschlüsselung"}`}
                 {` · ${p.used_by} Gerät(e)`}
               </span>
-              {p.snmp_version === "2c" && <span className="ml-2"><Badge tone="warn">unverschlüsselt</Badge></span>}
+              {p.snmp_version !== "3" && <span className="ml-2"><Badge tone="warn">unverschlüsselt</Badge></span>}
             </span>
             {admin && (
               <span className="flex gap-1">
@@ -114,19 +120,20 @@ function ProfilesCard({ admin }: { admin: boolean }) {
       {form && (
         <form onSubmit={save} className="mt-4 grid gap-3 sm:grid-cols-2" aria-label="SNMP-Profil">
           <Field label="Name" required value={form.name} onChange={(e) => set("name", e.target.value)} />
-          <Select label="Version" value={form.snmp_version} onChange={(e) => set("snmp_version", e.target.value as "2c" | "3")}>
-            <option value="3">SNMP v3 (empfohlen)</option>
+          <Select label="Version" value={form.snmp_version} onChange={(e) => set("snmp_version", e.target.value as "1" | "2c" | "3")}>
+            <option value="3">SNMP v3 (empfohlen, wenn das Gerät es kann)</option>
             <option value="2c">SNMP v2c</option>
+            <option value="1">SNMP v1 (ältere Geräte, viele Drucker)</option>
           </Select>
-          {form.snmp_version === "2c" ? (
+          {form.snmp_version !== "3" ? (
             <Field label="Community" type="password" autoComplete="off" value={form.community} onChange={(e) => set("community", e.target.value)} hint={editing ? "Leer lassen = unverändert" : "Wird unverschlüsselt übertragen."} />
           ) : (
             <>
               <Field label="Benutzer" value={form.username} onChange={(e) => set("username", e.target.value)} autoComplete="off" />
               <Select label="Authentifizierung" value={form.auth_protocol} onChange={(e) => set("auth_protocol", e.target.value)}>
+                <option value="SHA">SHA-1 (von fast allen Geräten unterstützt)</option>
                 <option value="SHA-256">SHA-256</option>
                 <option value="SHA-512">SHA-512</option>
-                <option value="SHA">SHA-1</option>
                 <option value="MD5">MD5 (veraltet)</option>
               </Select>
               <Field label="Auth-Schlüssel" type="password" autoComplete="new-password" value={form.auth_key} onChange={(e) => set("auth_key", e.target.value)} hint={editing ? "Leer lassen = unverändert" : "Mindestens 8 Zeichen"} />

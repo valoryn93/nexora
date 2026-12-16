@@ -28,12 +28,24 @@ PRIV_PROTOCOLS = {
 
 
 class SnmpError(Exception):
-    """Fehler bei der SNMP-Abfrage (Text für Menschen)."""
+    """Fehler bei der SNMP-Abfrage (Text für Menschen); ``raw`` enthält die Originalmeldung."""
+
+    def __init__(self, message: str, raw: str | None = None) -> None:
+        super().__init__(message)
+        self.raw = raw
+
+
+NO_RESPONSE = (
+    "Keine Antwort per SNMP. SNMP-Geräte schweigen bei jedem Fehler, häufige Ursachen: "
+    "falsche SNMP-Version (viele Drucker können nur v1, viele Geräte kein SHA-256/AES-256), "
+    "falsche Community bzw. falscher v3-Benutzer, SNMP am Gerät deaktiviert, Zugriffsliste "
+    "am Gerät ohne die Adresse von Nexora, Firewall zwischen den Netzen (UDP-Port 161)."
+)
 
 
 @dataclass(frozen=True)
 class Credentials:
-    version: str  # "2c" oder "3"
+    version: str  # "1", "2c" oder "3"
     community: str | None = None
     username: str | None = None
     auth_protocol: str | None = None
@@ -66,11 +78,12 @@ def convert(value: Any) -> Value:
 
 
 def _auth(credentials: Credentials) -> hlapi.CommunityData | hlapi.UsmUserData:
-    if credentials.version == "2c":
+    if credentials.version in ("1", "2c"):
         if not credentials.community:
             raise SnmpError("Die Community fehlt.")
-        # v2c auf Wunsch des Admins; die Oberfläche empfiehlt v3
-        return hlapi.CommunityData(credentials.community, mpModel=1)  # noqa: S508
+        # v1/v2c auf Wunsch des Admins (ältere Geräte); die Oberfläche empfiehlt v3
+        model = 0 if credentials.version == "1" else 1
+        return hlapi.CommunityData(credentials.community, mpModel=model)
     if not credentials.username:
         raise SnmpError("Der SNMPv3-Benutzer fehlt.")
     auth_protocol = (
@@ -110,6 +123,7 @@ class SnmpClient:
         self._address = address
         self._port = port
         self._auth = _auth(credentials)
+        self._version = credentials.version
         self._timeout = timeout
         self._retries = retries
         self._max_rows = max_rows
@@ -130,21 +144,17 @@ class SnmpClient:
     def _check(error_indication: Any, error_status: Any) -> None:
         if error_indication:
             text = str(error_indication)
-            if "timeout" in text.lower() or "No SNMP response" in text:
+            lower = text.lower()
+            if "timeout" in lower or "no snmp response" in lower:
+                raise SnmpError(NO_RESPONSE, raw=text)
+            if any(w in lower for w in ("digest", "unknown usm user", "decrypt", "unsupported")):
                 raise SnmpError(
-                    "Keine Antwort per SNMP (Adresse, Port, Zugangsdaten oder Firewall prüfen)."
+                    "SNMPv3-Anmeldung abgelehnt: Benutzer, Schlüssel oder Verfahren falsch.",
+                    raw=text,
                 )
-            if (
-                "digest" in text.lower()
-                or "unknown usm user" in text.lower()
-                or "decrypt" in text.lower()
-            ):
-                raise SnmpError(
-                    "SNMPv3-Anmeldung abgelehnt: Benutzer, Schlüssel oder Verfahren falsch."
-                )
-            raise SnmpError(f"SNMP-Fehler: {text}")
+            raise SnmpError(f"SNMP-Fehler: {text}", raw=text)
         if error_status and int(error_status) != 0:
-            raise SnmpError(f"SNMP-Fehler: {error_status.prettyPrint()}")
+            raise SnmpError(f"SNMP-Fehler: {error_status.prettyPrint()}", raw=str(error_status))
 
     async def get(self, oids: list[str]) -> dict[str, Value]:
         target = await self._transport()
@@ -163,17 +173,30 @@ class SnmpClient:
         target = await self._transport()
         rows: list[tuple[str, Value]] = []
         prefix = oid + "."
-        async for error_indication, error_status, _, var_binds in hlapi.bulk_walk_cmd(
-            self._engine,
-            self._auth,
-            target,
-            hlapi.ContextData(),
-            0,
-            25,
-            hlapi.ObjectType(hlapi.ObjectIdentity(oid)),
-            lexicographicMode=False,
-            lookupMib=False,
-        ):
+        if self._version == "1":
+            # SNMPv1 kennt kein GETBULK: Tabelle zeilenweise mit GETNEXT lesen
+            iterator = hlapi.walk_cmd(
+                self._engine,
+                self._auth,
+                target,
+                hlapi.ContextData(),
+                hlapi.ObjectType(hlapi.ObjectIdentity(oid)),
+                lexicographicMode=False,
+                lookupMib=False,
+            )
+        else:
+            iterator = hlapi.bulk_walk_cmd(
+                self._engine,
+                self._auth,
+                target,
+                hlapi.ContextData(),
+                0,
+                25,
+                hlapi.ObjectType(hlapi.ObjectIdentity(oid)),
+                lexicographicMode=False,
+                lookupMib=False,
+            )
+        async for error_indication, error_status, _, var_binds in iterator:
             self._check(error_indication, error_status)
             for name, value in var_binds:
                 text = str(name)

@@ -60,9 +60,9 @@ def dedupe_key(asset_id: uuid.UUID) -> str:
 
 def _validate_profile(data: dict[str, Any], *, creating: bool) -> dict[str, Any]:
     version = data.get("snmp_version")
-    if version == "2c":
+    if version in ("1", "2c"):
         if creating and not data.get("community"):
-            raise ValidationFailed("Für SNMP v2c ist die Community nötig.")
+            raise ValidationFailed(f"Für SNMP v{version} ist die Community nötig.")
         data.update(username=None, auth_protocol=None, priv_protocol=None)
     elif version == "3":
         if not _USER_RE.match(data.get("username") or ""):

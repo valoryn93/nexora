@@ -408,6 +408,13 @@ async def test_snmp_profiles(admin: AsyncClient, reader: AsyncClient, app: FastA
         assert all("public123" not in str(d) and "authpass" not in str(d) for d in details)
     response = await admin.delete(f"{API}/snmp/profiles/{profile['id']}", headers=csrf(admin))
     assert response.status_code == 204
+    v1 = await _post(
+        admin, "/snmp/profiles", {"name": "Drucker", "snmp_version": "1", "community": "public"}
+    )
+    assert v1.status_code == 201 and v1.json()["snmp_version"] == "1"
+    assert (
+        await _post(admin, "/snmp/profiles", {"name": "x", "snmp_version": "1"})
+    ).status_code == 422
 
 
 async def test_add_device_with_real_snmpd(

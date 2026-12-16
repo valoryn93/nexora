@@ -165,6 +165,7 @@ def snmpd(tmp_path_factory: pytest.TempPathFactory) -> Iterator[int]:
 @pytest.mark.parametrize(
     "credentials",
     [
+        Credentials("1", community="geheim123"),
         Credentials("2c", community="geheim123"),
         Credentials(
             "3",
@@ -175,7 +176,7 @@ def snmpd(tmp_path_factory: pytest.TempPathFactory) -> Iterator[int]:
             priv_key="privpass12345",
         ),
     ],
-    ids=["v2c", "v3"],
+    ids=["v1", "v2c", "v3"],
 )
 async def test_real_snmpd(snmpd: int, credentials: Credentials) -> None:
     client = SnmpClient("127.0.0.1", snmpd, credentials, timeout=2, retries=1, allow_loopback=True)
@@ -217,3 +218,29 @@ async def test_real_snmpd_wrong_credentials(snmpd: int) -> None:
             await identify(client)
     finally:
         client.close()
+
+
+def test_snmp_test_cli(
+    snmpd: int, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Diagnosebefehl: probiert v1 und v2c und zeigt die Originalmeldungen."""
+    from nexora import cli
+
+    config = tmp_path / "nexora.toml"
+    config.write_text(
+        'environment = "test"\n[database]\nurl = "postgresql+asyncpg://u:p@127.0.0.1/x"\n'
+        '[logging]\nformat = "text"\n'
+    )
+    monkeypatch.setenv("NEXORA_CONFIG_FILE", str(config))
+    monkeypatch.setenv("NEXORA_DISCOVERY__ALLOW_LOOPBACK", "true")
+    monkeypatch.setenv("NEXORA_SNMP__TIMEOUT_SECONDS", "1")
+    monkeypatch.setenv("NEXORA_SNMP__RETRIES", "0")
+    assert (
+        cli.main(["snmp-test", "127.0.0.1", "--port", str(snmpd), "--community", "geheim123"]) == 0
+    )
+    out = capsys.readouterr().out
+    assert "SNMP v1: OK" in out and "SNMP v2c: OK" in out and "test-snmpd" in out
+    assert cli.main(["snmp-test", "127.0.0.1", "--port", str(snmpd), "--community", "falsch"]) == 1
+    out = capsys.readouterr().out
+    assert "SNMP v1: FEHLER" in out and "Keine Version hat geantwortet" in out
+    assert cli.main(["snmp-test", "127.0.0.1"]) == 1  # weder Profil noch Community

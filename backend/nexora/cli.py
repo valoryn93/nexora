@@ -8,6 +8,7 @@ Befehle:
     status          Version, Datenbankrevision und Installations-ID anzeigen
     create-admin    Administrator mit Startpasswort anlegen
     reset-password  Startpasswort für einen Benutzer setzen (Notfallzugang)
+    snmp-test       SNMP-Verbindung zu einem Gerät prüfen (Diagnose)
     version         Version ausgeben
 """
 
@@ -166,6 +167,83 @@ def _cmd_reset_password(settings: Settings, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_snmp_test(settings: Settings, args: argparse.Namespace) -> int:
+    """Fragt sysName/sysDescr ab und zeigt die Originalmeldung von pysnmp.
+
+    Mit ``--community`` werden v1 und v2c nacheinander versucht, mit ``--profile``
+    die Zugangsdaten eines gespeicherten Profils (bei v1/v2c ebenfalls beide Versionen).
+    """
+    from dataclasses import replace
+
+    from sqlalchemy import select
+
+    from nexora.db.models import SnmpProfile
+    from nexora.security.secretbox import SecretBox, load_master_key
+    from nexora.services import snmp as snmp_service
+    from nexora.services.secrets import SecretStore
+    from nexora.snmp.client import Credentials, SnmpClient, SnmpError
+    from nexora.snmp.collector import identify
+
+    if bool(args.profile) == bool(args.community):
+        raise CliError("Entweder --profile NAME oder --community WERT angeben.")
+    if args.community:
+        base = Credentials(version="2c", community=args.community)
+    else:
+        master_key = load_master_key(
+            settings.security.master_key_file, enforce_permissions=settings.is_production
+        )
+        store = SecretStore(SecretBox(master_key))
+
+        async def _load(db: AsyncSession) -> Credentials:
+            profile = (
+                await db.execute(select(SnmpProfile).where(SnmpProfile.name == args.profile))
+            ).scalar_one_or_none()
+            if profile is None:
+                raise CliError(f"SNMP-Profil '{args.profile}' nicht gefunden.")
+            return await snmp_service.credentials(db, profile, store)
+
+        base = _with_db(settings, _load)
+    attempts = (
+        [replace(base, version="1"), replace(base, version="2c")]
+        if base.version in ("1", "2c")
+        else [base]
+    )
+
+    async def _probe(credentials: Credentials) -> str:
+        client = SnmpClient(
+            args.address,
+            args.port,
+            credentials,
+            timeout=settings.snmp.timeout_seconds,
+            retries=settings.snmp.retries,
+            allow_loopback=settings.discovery.allow_loopback,
+        )
+        try:
+            info = await identify(client)
+            return f"OK – sysName: {info['sys_name']!r}, sysDescr: {info['sys_descr']!r}"
+        except SnmpError as exc:
+            return f"FEHLER – {exc.raw or exc}"
+        finally:
+            client.close()
+
+    success = False
+    print(f"SNMP-Test {args.address}:{args.port} (Zeitlimit {settings.snmp.timeout_seconds} s)")
+    for credentials in attempts:
+        try:
+            result = asyncio.run(_probe(credentials))
+        except (SnmpError, ValueError) as exc:
+            result = f"FEHLER – {exc}"
+        success |= result.startswith("OK")
+        print(f"  SNMP v{credentials.version}: {result}")
+    if not success:
+        print(
+            "Keine Version hat geantwortet. Prüfen: SNMP am Gerät aktiv, Community bzw. "
+            "v3-Benutzer und Verfahren, Zugriffsliste am Gerät (Adresse von Nexora), "
+            "Firewall-Regel für UDP 161 vom Nexora-LXC zum Gerät."
+        )
+    return EXIT_OK if success else EXIT_ERROR
+
+
 def _cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
     import uvicorn
 
@@ -229,6 +307,13 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, Handler]]:
         action="store_true",
         help="zusätzlich die Zwei-Faktor-Anmeldung deaktivieren",
     )
+
+    p = add("snmp-test", _cmd_snmp_test, "SNMP-Verbindung zu einem Gerät prüfen")
+    p.add_argument("address", help="IP-Adresse des Geräts")
+    p.add_argument("--port", type=int, default=161)
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--profile", help="Name eines gespeicherten SNMP-Profils")
+    source.add_argument("--community", help="Community für v1/v2c (wird nicht gespeichert)")
 
     sub.add_parser("version", help="Version ausgeben")
     return parser, handlers

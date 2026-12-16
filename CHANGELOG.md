@@ -2,6 +2,14 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
+Version 0.6.1 – 16.12.2026
+- Added: SNMP v1 für ältere Geräte (viele Drucker); Tabellen werden dort per GETNEXT gelesen.
+- Added: Diagnosebefehl `sudo nexora-manage snmp-test <IP> --community <Wert>` (prüft v1 und v2c) bzw. `--profile <Name>`; zeigt die Originalmeldung von pysnmp.
+- Added: Der Installer richtet `/usr/local/sbin/nexora-manage` ein; Verwaltungsbefehle laufen damit per sudo als Dienstbenutzer.
+- Added: Migration 0007 (SNMP-Version 1 in Profilen).
+- Changed: Bei ausbleibender SNMP-Antwort nennt Nexora die typischen Ursachen (Version, Verfahren, Community/Benutzer, Zugriffsliste am Gerät, Firewall UDP 161) statt nur „keine Antwort“.
+- Changed: Neue v3-Profile schlagen SHA-1/AES-128 vor, weil viele Geräte SHA-256 nicht beherrschen; stärkere Verfahren bleiben wählbar.
+
 Version 0.6.0 – 16.12.2026
 - Added: OPNsense als Discovery-Quelle (API, nur lesend, Zertifikat festgelegt wie bei Proxmox): Firewall mit Schnittstellen, VLANs und Adressen; DHCP-Leases (Dnsmasq, Kea oder ISC) und ARP-Tabelle.
 - Added: Netze aus den OPNsense-Schnittstellen werden automatisch angelegt und aktuell gehalten (Name, VLAN, Gateway); von Hand angelegte Netze bleiben unberührt, von Hand geänderte Felder werden gesperrt.

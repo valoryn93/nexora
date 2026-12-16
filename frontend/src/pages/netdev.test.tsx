@@ -40,7 +40,7 @@ describe("SNMP-Seite", () => {
     await user.click(within(form).getByRole("button", { name: "Anlegen" }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === "POST" && c.path === "/snmp/profiles")?.body).toEqual({
-        name: "Switches v3", snmp_version: "3", username: "nexora", auth_protocol: "SHA-256",
+        name: "Switches v3", snmp_version: "3", username: "nexora", auth_protocol: "SHA",
         priv_protocol: "AES", auth_key: "authpass12345", priv_key: "privpass12345",
       }),
     );
@@ -69,6 +69,29 @@ describe("SNMP-Seite", () => {
     expect(calls.find((c) => c.path === "/snmp/devices")?.body).toEqual({
       address: "192.168.10.6", port: 161, profile_id: "p1", name: "ap-flur", asset_type: "access_point",
     });
+  });
+
+  it("legt ein v1-Profil nur mit Community an", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /snmp/profiles": { status: 200, body: [] },
+      "GET /snmp/targets": { status: 200, body: [] },
+      "GET /snmp/suggestions": { status: 200, body: [] },
+      "POST /snmp/profiles": { status: 201, body: { ...profile, snmp_version: "1" } },
+    });
+    const user = userEvent.setup();
+    renderAt("/snmp");
+    await user.click(await screen.findByRole("button", { name: "Profil anlegen" }));
+    const form = screen.getByRole("form", { name: "SNMP-Profil" });
+    await user.type(within(form).getByLabelText("Name"), "Drucker");
+    await user.selectOptions(within(form).getByLabelText("Version"), "1");
+    await user.type(within(form).getByLabelText("Community"), "public");
+    await user.click(within(form).getByRole("button", { name: "Anlegen" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "POST" && c.path === "/snmp/profiles")?.body).toEqual({
+        name: "Drucker", snmp_version: "1", community: "public",
+      }),
+    );
   });
 
   it("schaltet mehrere Geräte mit Profil ein", async () => {
