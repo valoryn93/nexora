@@ -1,0 +1,4 @@
+@import "tailwindcss";
+
+/* Dark Mode über die Klasse "dark" am <html>-Element (gesteuert in theme.ts). */
+@custom-variant dark (&:where(.dark, .dark *));

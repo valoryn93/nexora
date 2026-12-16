@@ -1,0 +1,49 @@
+# Verwaltet von Nexora – Änderungen über Drop-ins in nexora-api.service.d/
+[Unit]
+Description=Nexora API
+Documentation=file:///opt/nexora/current/README.md
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=exec
+User=nexora-api
+Group=nexora-api
+Environment=NEXORA_CONFIG_FILE=/etc/nexora/nexora.toml
+Environment=PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/var/lib/nexora
+ExecStart=/opt/nexora/current/venv/bin/nexora-manage serve
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+
+# Härtung
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/nexora
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

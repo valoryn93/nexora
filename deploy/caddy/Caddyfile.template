@@ -1,0 +1,38 @@
+# Verwaltet von Nexora – wird bei Installation und Update überschrieben.
+{
+	# Admin-API nur lokal (wird für 'systemctl reload caddy' benötigt).
+	admin localhost:2019
+}
+
+@@SITE_ADDRESSES@@ {
+	# Zertifikat aus der internen CA von Caddy (Root unter /etc/nexora/ca-root.crt).
+	tls internal
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8100
+	}
+
+	handle {
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		# Gehashte Assets dürfen dauerhaft gecacht werden, alles andere (index.html) nicht.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@pages not path /assets/*
+		header @pages Cache-Control "no-cache"
+		root * /opt/nexora/current/frontend
+		try_files {path} /index.html
+		file_server
+	}
+}

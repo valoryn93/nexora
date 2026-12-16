@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: nexora_test
+          POSTGRES_PASSWORD: nexora_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U nexora_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NEXORA_TEST_ADMIN_DSN: postgresql://nexora_test:nexora_test@127.0.0.1:5432/postgres
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.13
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy nexora tests
+      - run: uv run pytest --cov --cov-fail-under=85
+      - run: uv export --frozen --no-dev --no-emit-project --format requirements-txt > /tmp/req.txt
+      - run: uv run pip-audit --strict -r /tmp/req.txt
+
+  frontend:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  shell:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -x deploy/*.sh

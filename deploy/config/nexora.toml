@@ -1,0 +1,20 @@
+# Nexora – Konfiguration
+# Diese Datei enthält keine Geheimnisse. Umgebungsvariablen mit dem Präfix
+# NEXORA_ überschreiben einzelne Werte (z. B. NEXORA_LOGGING__LEVEL=DEBUG).
+
+environment = "production"
+
+[database]
+# Zugriff über den Unix-Socket mit Peer-Authentifizierung (kein Passwort).
+url = "postgresql+asyncpg://nexora-api@/nexora?host=/run/postgresql"
+pool_size = 5
+max_overflow = 5
+
+[api]
+# Die API lauscht nur lokal; erreichbar ist sie ausschließlich über Caddy.
+host = "127.0.0.1"
+port = 8100
+
+[logging]
+level = "INFO"
+format = "json"
