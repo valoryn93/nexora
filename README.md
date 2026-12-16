@@ -3,18 +3,19 @@
 Selbst gehostete Plattform, die das Homelab weitgehend automatisch dokumentiert
 und in einer späteren Ausbaustufe Wartung und Updates steuert.
 
-**Stand:** Version 0.2.0 – Phase 2 (Anmeldung und Verwaltung). Verfügbar sind
-Installation, Anmeldung mit optionaler Zwei-Faktor-Anmeldung, Benutzer- und
-Rechteverwaltung, Audit-Log und Statusseite. Dokumentations- und
-Discovery-Funktionen folgen ab Phase 3.
+**Stand:** Version 0.3.0 – Phase 3 (Bestand und Job-Engine). Verfügbar sind
+Anmeldung mit optionaler Zwei-Faktor-Anmeldung, Benutzer- und Rechteverwaltung,
+Audit-Log, manuelle Pflege von Assets, Schnittstellen, IP-Adressen und Netzen mit
+Änderungshistorie sowie die Job-Engine mit Worker-Dienst. Die automatische
+Discovery folgt ab Phase 4.
 
 ## Installation (Debian 13, amd64)
 
 Empfohlen ist ein unprivilegierter LXC mit 2 vCPU, 2 GB RAM und 16 GB Disk.
 
 ```bash
-unzip nexora-0.2.0.zip
-cd nexora-0.2.0
+unzip nexora-0.3.0.zip
+cd nexora-0.3.0
 sudo ./install.sh --hostname nexora.lan --address 192.168.10.40
 ```
 
@@ -38,7 +39,8 @@ Datenbank-Backups aufbewahren.
 | --- | --- |
 | Status | `sudo -u nexora-api /opt/nexora/current/venv/bin/nexora-manage status` |
 | Konfiguration prüfen | `sudo -u nexora-api /opt/nexora/current/venv/bin/nexora-manage check-config` |
-| Logs | `journalctl -u nexora-api` |
+| Logs | `journalctl -u nexora-api -u nexora-worker` |
+| Worker neu starten | `systemctl restart nexora-worker` |
 | Neustart | `systemctl restart nexora-api` |
 | Notfallzugang | `sudo -u nexora-api /opt/nexora/current/venv/bin/nexora-manage reset-password admin --disable-totp` |
 

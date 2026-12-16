@@ -2,6 +2,24 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
+Version 0.3.0 – 16.12.2026
+- Added: Assets mit Typ, Status, Hierarchie (z. B. Proxmox-Host → Gäste), Hostname, Standort, Hersteller, Modell, Seriennummer, Tags und Beschreibung.
+- Added: Schnittstellen (MAC, MTU, VLANs, Bridge) und IP-Adressen je Asset; primäre Adresse; Hinweis bei doppelt vergebenen IP-Adressen.
+- Added: Netze (VLAN, CIDR, Gateway, Zweck) mit automatischer Zuordnung der IP-Adressen zum spezifischsten Netz und Anzeige der Belegung.
+- Added: Frei definierbare Eigenschaften (Schlüssel/Wert) je Asset.
+- Added: Änderungshistorie je Asset (wer, wann, was, alt → neu); bleibt nach dem Löschen erhalten und ist per Trigger unveränderlich.
+- Added: Suche über Name, Hostname, Beschreibung, IP- und MAC-Adresse; Filter nach Typ, Status, Tag und übergeordnetem Asset.
+- Added: Job-Engine mit Warteschlange in PostgreSQL, eigenem Worker-Dienst (nexora-worker), Leases, Heartbeat, Wiederholung idempotenter Jobs mit Backoff, Abbruch und Protokoll je Job.
+- Added: Scheduler im Worker mit Wartungsjobs (abgelaufene Sitzungen alle 15 Minuten, alte Jobs täglich).
+- Added: Seiten Assets, Netze, Jobs sowie Kennzahlen und Status der Job-Engine in der Übersicht.
+- Added: Migration 0003 (Bestand und Job-Engine).
+- Changed: Eigene Sitzung beenden (Mein Konto) meldet sofort ab und führt zur Anmeldung.
+- Changed: Die Oberfläche prüft die Sitzung jede Minute und beim Zurückkehren zum Tab; auf einem anderen Gerät beendete Sitzungen werden so zeitnah abgemeldet.
+- Changed: Der Installer legt Benutzer und Datenbankrolle nexora-worker an; die Konfigurationsdatei ist lesbar für alle Dienste (0644, ohne Geheimnisse).
+- Fixed: Nach dem Abmelden konnte die Oberfläche mit veralteten Daten angemeldet bleiben (Zwischenspeicher wurde vom aktiven Beobachter getrennt).
+- Security: Der Worker arbeitet mit eigener Datenbankrolle ohne Rechte zur Schemaänderung.
+- Security: Nicht idempotente Jobs werden nach einem Ausfall nie automatisch wiederholt (Status „unterbrochen“).
+
 Version 0.2.0 – 16.12.2026
 - Added: Anmeldung mit Benutzername und Passwort; serverseitige Sitzungen mit Leerlauf-Timeout (30 Minuten) und Höchstdauer (12 Stunden).
 - Added: Optionale Zwei-Faktor-Anmeldung (TOTP) mit QR-Code, zehn Wiederherstellungscodes, Deaktivierung und Erneuerung der Codes.

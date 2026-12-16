@@ -209,4 +209,4 @@ def test_cli_create_admin_and_reset(
     capsys.readouterr()
 
     assert main(["status"]) == EXIT_OK
-    assert json.loads(capsys.readouterr().out)["database_revision"] == "0002_auth"
+    assert json.loads(capsys.readouterr().out)["database_revision"] == "0003_inventory_jobs"

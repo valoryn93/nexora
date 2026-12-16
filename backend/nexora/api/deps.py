@@ -16,6 +16,8 @@ from nexora.core.errors import (
     ForbiddenError,
     NexoraError,
     PasswordChangeRequired,
+    PreconditionRequired,
+    ValidationFailed,
 )
 from nexora.db.models import AuthSession, Role, User
 from nexora.services.auth import AuthService, ClientInfo
@@ -110,3 +112,13 @@ PendingPrincipal = Annotated[Principal, Depends(pending_principal)]
 SessionPrincipal = Annotated[Principal, Depends(session_principal)]
 UserPrincipal = Annotated[Principal, Depends(user_principal)]
 AdminPrincipal = Annotated[Principal, Depends(admin_principal)]
+
+
+def parse_if_match(value: str | None) -> int:
+    """Versionsnummer aus dem Header ``If-Match`` (optimistische Sperre)."""
+    if value is None:
+        raise PreconditionRequired("Header 'If-Match' mit der Version des Datensatzes fehlt.")
+    cleaned = value.strip().removeprefix("W/").strip('"')
+    if not cleaned.isdigit():
+        raise ValidationFailed("Header 'If-Match' muss die Versionsnummer enthalten.")
+    return int(cleaned)

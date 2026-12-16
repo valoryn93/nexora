@@ -194,10 +194,17 @@ function SessionsSection() {
     queryFn: () => api.get<SessionInfo[]>("/auth/sessions"),
   });
   const revoke = useMutation({
-    mutationFn: (session: SessionInfo) => api.delete(`/auth/sessions/${session.id}`),
-    onSuccess: async (_, session) => {
+    // Die eigene, aktuelle Sitzung wird über die Abmeldung beendet: Server-Sitzung
+    // löschen, Cookies entfernen, lokalen Zustand leeren und zur Anmeldung wechseln.
+    mutationFn: async (session: SessionInfo) => {
       if (session.current) {
         await logout();
+      } else {
+        await api.delete(`/auth/sessions/${session.id}`);
+      }
+    },
+    onSuccess: async (_, session) => {
+      if (session.current) {
         navigate("/login", { replace: true });
       } else {
         await queryClient.invalidateQueries({ queryKey: ["auth", "sessions"] });
@@ -221,8 +228,13 @@ function SessionsSection() {
               </p>
               <p className="max-w-md truncate text-xs text-slate-500">{s.user_agent}</p>
             </div>
-            <Button variant="secondary" onClick={() => revoke.mutate(s)} disabled={revoke.isPending}>
-              Beenden
+            <Button
+              variant="secondary"
+              onClick={() => revoke.mutate(s)}
+              disabled={revoke.isPending}
+              aria-label={s.current ? "Diese Sitzung beenden und abmelden" : `Sitzung ${s.ip ?? ""} beenden`}
+            >
+              {s.current ? "Beenden und abmelden" : "Beenden"}
             </Button>
           </li>
         ))}

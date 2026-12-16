@@ -7,7 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Header, Response, status
 
-from nexora.api.deps import AdminPrincipal, Auth, Client, Db
+from nexora.api.deps import AdminPrincipal, Auth, Client, Db, parse_if_match
 from nexora.api.schemas import (
     CreatedUserOut,
     TemporaryPasswordOut,
@@ -15,7 +15,6 @@ from nexora.api.schemas import (
     UserOut,
     UserUpdateIn,
 )
-from nexora.core.errors import PreconditionRequired, ValidationFailed
 from nexora.db.models import User
 from nexora.services import users
 from nexora.services.auth import is_locked
@@ -25,15 +24,6 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 def _out(user: User) -> UserOut:
     return UserOut.of(user, locked=is_locked(user))
-
-
-def _parse_if_match(value: str | None) -> int:
-    if value is None:
-        raise PreconditionRequired("Header 'If-Match' mit der Version des Datensatzes fehlt.")
-    cleaned = value.strip().removeprefix("W/").strip('"')
-    if not cleaned.isdigit():
-        raise ValidationFailed("Header 'If-Match' muss die Versionsnummer enthalten.")
-    return int(cleaned)
 
 
 @router.get("", response_model=list[UserOut])
@@ -73,7 +63,7 @@ async def update_user(
     response: Response,
     if_match: Annotated[str | None, Header()] = None,
 ) -> UserOut:
-    expected = _parse_if_match(if_match)
+    expected = parse_if_match(if_match)
     # Zeile sperren: Versionsprüfung und Änderung erfolgen atomar.
     user = await users.get_user(db, user_id, for_update=True)
     changes = body.model_dump(exclude_unset=True, exclude_none=True)

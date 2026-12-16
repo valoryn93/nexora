@@ -5,6 +5,11 @@ import { ApiError } from "./api/client";
 import { AuthProvider, ME_KEY, useAuth } from "./auth/AuthContext";
 import Layout from "./components/Layout";
 import AccountPage from "./pages/AccountPage";
+import AssetDetailPage from "./pages/AssetDetailPage";
+import AssetFormPage from "./pages/AssetFormPage";
+import AssetsPage from "./pages/AssetsPage";
+import { JobDetailPage, JobsPage } from "./pages/JobsPage";
+import { NetworkDetailPage, NetworksPage } from "./pages/NetworksPage";
 import AuditPage from "./pages/AuditPage";
 import ChangePasswordPage from "./pages/ChangePasswordPage";
 import DashboardPage from "./pages/DashboardPage";
@@ -76,6 +81,14 @@ export function AppRoutes() {
       >
         <Route index element={<DashboardPage />} />
         <Route path="konto" element={<AccountPage />} />
+        <Route path="assets" element={<AssetsPage />} />
+        <Route path="assets/neu" element={<RequireAdmin><AssetFormPage /></RequireAdmin>} />
+        <Route path="assets/:id" element={<AssetDetailPage />} />
+        <Route path="assets/:id/bearbeiten" element={<RequireAdmin><AssetFormPage /></RequireAdmin>} />
+        <Route path="netze" element={<NetworksPage />} />
+        <Route path="netze/:id" element={<NetworkDetailPage />} />
+        <Route path="jobs" element={<JobsPage />} />
+        <Route path="jobs/:id" element={<JobDetailPage />} />
         <Route
           path="benutzer"
           element={

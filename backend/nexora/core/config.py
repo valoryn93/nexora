@@ -97,6 +97,18 @@ class SecuritySettings(_Section):
     totp_issuer: str = Field(default="Nexora", min_length=1, max_length=64)
 
 
+class JobSettings(_Section):
+    poll_interval_seconds: float = Field(default=2.0, ge=0.1, le=60)
+    # Ein Job gilt als verwaist, wenn sein Worker die Lease so lange nicht verlängert.
+    lease_seconds: int = Field(default=60, ge=10, le=3600)
+    heartbeat_seconds: int = Field(default=15, ge=1, le=600)
+    reaper_interval_seconds: int = Field(default=30, ge=1, le=600)
+    scheduler_interval_seconds: int = Field(default=30, ge=1, le=600)
+    shutdown_grace_seconds: int = Field(default=60, ge=1, le=3600)
+    # Abgeschlossene Jobs samt Protokoll werden danach gelöscht.
+    retention_days: int = Field(default=180, ge=1, le=3650)
+
+
 class LoggingSettings(_Section):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     format: Literal["json", "text"] = "json"
@@ -114,6 +126,7 @@ class Settings(BaseSettings):
     database: DatabaseSettings = DatabaseSettings()
     api: ApiSettings = ApiSettings()
     security: SecuritySettings = SecuritySettings()
+    jobs: JobSettings = JobSettings()
     logging: LoggingSettings = LoggingSettings()
 
     @classmethod

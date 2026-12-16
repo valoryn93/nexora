@@ -17,6 +17,8 @@ readonly CONFIG_DIR="/etc/nexora"
 readonly CONFIG_FILE="${CONFIG_DIR}/nexora.toml"
 readonly DATA_DIR="/var/lib/nexora"
 readonly SERVICE_USER="nexora-api"
+readonly WORKER_USER="nexora-worker"
+readonly UNITS=(nexora-api.service nexora-worker.service)
 readonly SECRETS_GROUP="nexora-secrets"
 readonly SECRETS_DIR="${CONFIG_DIR}/secrets"
 readonly MASTER_KEY="${SECRETS_DIR}/master.key"
@@ -125,10 +127,15 @@ create_user_and_dirs() {
     useradd --system --home-dir "$DATA_DIR" --no-create-home --shell /usr/sbin/nologin \
       --user-group "$SERVICE_USER"
   fi
+  if ! id -u "$WORKER_USER" >/dev/null 2>&1; then
+    useradd --system --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin \
+      --user-group "$WORKER_USER"
+  fi
   if ! getent group "$SECRETS_GROUP" >/dev/null; then
     groupadd --system "$SECRETS_GROUP"
   fi
   usermod -a -G "$SECRETS_GROUP" "$SERVICE_USER"
+  usermod -a -G "$SECRETS_GROUP" "$WORKER_USER"
   install -d -o root -g root -m 0755 "$PREFIX" "${PREFIX}/releases" "$CONFIG_DIR"
   install -d -o root -g "$SECRETS_GROUP" -m 0750 "$SECRETS_DIR"
   install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 "$DATA_DIR"
@@ -177,8 +184,11 @@ write_config() {
     log "Konfiguration vorhanden, wird beibehalten: ${CONFIG_FILE}"
   else
     log "Konfiguration anlegen: ${CONFIG_FILE}"
-    install -o root -g "$SERVICE_USER" -m 0640 "${SCRIPT_DIR}/deploy/config/nexora.toml" "$CONFIG_FILE"
+    install -o root -g root -m 0644 "${SCRIPT_DIR}/deploy/config/nexora.toml" "$CONFIG_FILE"
   fi
+  # Die Datei enthält keine Geheimnisse; API und Worker müssen sie lesen können.
+  chown root:root "$CONFIG_FILE"
+  chmod 0644 "$CONFIG_FILE"
 }
 
 setup_database() {
@@ -188,6 +198,9 @@ setup_database() {
   if [[ -z "$("${psql[@]}" -c "SELECT 1 FROM pg_roles WHERE rolname = '${SERVICE_USER}'")" ]]; then
     "${psql[@]}" -c "CREATE ROLE \"${SERVICE_USER}\" LOGIN"
   fi
+  if [[ -z "$("${psql[@]}" -c "SELECT 1 FROM pg_roles WHERE rolname = '${WORKER_USER}'")" ]]; then
+    "${psql[@]}" -c "CREATE ROLE \"${WORKER_USER}\" LOGIN"
+  fi
   if [[ -z "$("${psql[@]}" -c "SELECT 1 FROM pg_database WHERE datname = '${DB_NAME}'")" ]]; then
     "${psql[@]}" -c "CREATE DATABASE \"${DB_NAME}\" OWNER \"${SERVICE_USER}\" ENCODING 'UTF8' TEMPLATE template0"
     "${psql[@]}" -c "REVOKE ALL ON DATABASE \"${DB_NAME}\" FROM PUBLIC"
@@ -195,9 +208,30 @@ setup_database() {
 }
 
 run_migrations() {
+  # Worker vor Schemaänderungen anhalten; laufende Jobs werden ordnungsgemäß
+  # beendet bzw. erneut eingeplant.
+  if systemctl is-active --quiet nexora-worker.service; then
+    log "Worker für die Migration anhalten"
+    systemctl stop nexora-worker.service
+  fi
   log "Datenbankmigrationen ausführen"
   (cd "$DATA_DIR" && runuser -u "$SERVICE_USER" -- env NEXORA_CONFIG_FILE="$CONFIG_FILE" \
     "${TARGET}/venv/bin/nexora-manage" migrate)
+}
+
+grant_worker_privileges() {
+  # Der Worker darf Daten lesen und schreiben, aber das Schema nicht ändern.
+  log "Datenbankrechte für den Worker setzen"
+  runuser -u postgres -- psql -v ON_ERROR_STOP=1 -q -d "$DB_NAME" <<SQL
+GRANT CONNECT ON DATABASE "${DB_NAME}" TO "${WORKER_USER}";
+GRANT USAGE ON SCHEMA public TO "${WORKER_USER}";
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "${WORKER_USER}";
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "${WORKER_USER}";
+ALTER DEFAULT PRIVILEGES FOR ROLE "${SERVICE_USER}" IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "${WORKER_USER}";
+ALTER DEFAULT PRIVILEGES FOR ROLE "${SERVICE_USER}" IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO "${WORKER_USER}";
+SQL
 }
 
 bootstrap_admin() {
@@ -213,26 +247,34 @@ activate_release() {
   ACTIVATED=1
 }
 
-install_service() {
-  log "systemd-Dienst einrichten"
-  install -o root -g root -m 0644 "${SCRIPT_DIR}/deploy/systemd/nexora-api.service" \
-    "${UNIT_DIR}/nexora-api.service"
-  systemctl daemon-reload
-  systemctl enable nexora-api.service >/dev/null
-  if ! systemctl restart nexora-api.service; then
-    if systemctl show -p ExecMainStatus --value nexora-api.service | grep -qx 226; then
-      warn "Dienst scheitert an fehlenden Namespace-Rechten (LXC ohne Nesting)."
-      warn "Installiere Kompatibilitäts-Drop-in mit reduzierter Härtung."
-      install -d -m 0755 "${UNIT_DIR}/nexora-api.service.d"
-      install -m 0644 "${SCRIPT_DIR}/deploy/systemd/lxc-compat.conf" \
-        "${UNIT_DIR}/nexora-api.service.d/lxc-compat.conf"
-      systemctl daemon-reload
-      systemctl restart nexora-api.service
-    else
-      journalctl -u nexora-api.service -n 30 --no-pager >&2 || true
-      die "nexora-api.service konnte nicht gestartet werden."
-    fi
+start_unit() {
+  local unit="$1"
+  if systemctl restart "$unit"; then
+    return 0
   fi
+  if systemctl show -p ExecMainStatus --value "$unit" | grep -qx 226; then
+    warn "${unit} scheitert an fehlenden Namespace-Rechten (LXC ohne Nesting)."
+    warn "Installiere Kompatibilitäts-Drop-in mit reduzierter Härtung."
+    install -d -m 0755 "${UNIT_DIR}/${unit}.d"
+    install -m 0644 "${SCRIPT_DIR}/deploy/systemd/lxc-compat.conf" "${UNIT_DIR}/${unit}.d/lxc-compat.conf"
+    systemctl daemon-reload
+    systemctl restart "$unit" && return 0
+  fi
+  journalctl -u "$unit" -n 30 --no-pager >&2 || true
+  die "${unit} konnte nicht gestartet werden."
+}
+
+install_service() {
+  log "systemd-Dienste einrichten"
+  local unit
+  for unit in "${UNITS[@]}"; do
+    install -o root -g root -m 0644 "${SCRIPT_DIR}/deploy/systemd/${unit}" "${UNIT_DIR}/${unit}"
+  done
+  systemctl daemon-reload
+  for unit in "${UNITS[@]}"; do
+    systemctl enable "$unit" >/dev/null
+    start_unit "$unit"
+  done
 }
 
 wait_for_api() {
@@ -309,6 +351,7 @@ main() {
   write_config
   setup_database
   run_migrations
+  grant_worker_privileges
   bootstrap_admin
   activate_release
   install_service
@@ -323,7 +366,7 @@ main() {
   printf '  Root-Zertifikat:  %s\n' "$PUBLIC_CA"
   printf '                    (auf den Clients als vertrauenswürdige CA importieren)\n'
   printf '  Konfiguration:    %s\n' "$CONFIG_FILE"
-  printf '  Logs:             journalctl -u nexora-api\n\n'
+  printf '  Logs:             journalctl -u nexora-api -u nexora-worker\n\n'
   if [[ "$ADMIN_OUTPUT" == *Startpasswort* ]]; then
     printf '%s\n\n' "$ADMIN_OUTPUT"
   fi

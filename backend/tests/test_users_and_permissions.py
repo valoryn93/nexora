@@ -34,6 +34,7 @@ async def _clean(app: FastAPI) -> None:
 
 ANON, READONLY, ADMIN = "anon", "readonly", "admin"
 TARGET = "{target}"
+ASSET, IFACE, ADDR, NET, JOB = "{asset}", "{iface}", "{addr}", "{net}", "{job}"
 
 # (Methode, Pfad, Body, erwarteter Status je Identität)
 MATRIX: list[tuple[str, str, dict[str, Any] | None, dict[str, int]]] = [
@@ -71,6 +72,70 @@ MATRIX: list[tuple[str, str, dict[str, Any] | None, dict[str, int]]] = [
     ("GET", "/api/v1/audit", None, {ANON: 401, READONLY: 403, ADMIN: 200}),
     ("GET", "/api/v1/system/openapi.json", None, {ANON: 401, READONLY: 403, ADMIN: 200}),
     ("GET", "/api/v1/system/version", None, {ANON: 401, READONLY: 403, ADMIN: 200}),
+    ("GET", "/api/v1/system/status", None, {ANON: 401, READONLY: 403, ADMIN: 200}),
+    ("GET", "/api/v1/system/summary", None, {ANON: 401, READONLY: 200, ADMIN: 200}),
+    # Bestand
+    ("GET", "/api/v1/assets", None, {ANON: 401, READONLY: 200, ADMIN: 200}),
+    (
+        "POST",
+        "/api/v1/assets",
+        {"name": "neu", "asset_type": "vm"},
+        {ANON: 401, READONLY: 403, ADMIN: 201},
+    ),
+    ("GET", f"/api/v1/assets/{ASSET}", None, {ANON: 401, READONLY: 200, ADMIN: 200}),
+    (
+        "PATCH",
+        f"/api/v1/assets/{ASSET}",
+        {"name": "umbenannt"},
+        {ANON: 401, READONLY: 403, ADMIN: 200},
+    ),
+    ("DELETE", f"/api/v1/assets/{ASSET}", None, {ANON: 401, READONLY: 403, ADMIN: 204}),
+    ("GET", f"/api/v1/assets/{ASSET}/history", None, {ANON: 401, READONLY: 200, ADMIN: 200}),
+    (
+        "PUT",
+        f"/api/v1/assets/{ASSET}/facts/os",
+        {"value": "Debian"},
+        {ANON: 401, READONLY: 403, ADMIN: 200},
+    ),
+    ("DELETE", f"/api/v1/assets/{ASSET}/facts/os", None, {ANON: 401, READONLY: 403, ADMIN: 404}),
+    (
+        "POST",
+        f"/api/v1/assets/{ASSET}/interfaces",
+        {"name": "eth9"},
+        {ANON: 401, READONLY: 403, ADMIN: 201},
+    ),
+    ("PATCH", f"/api/v1/interfaces/{IFACE}", {"mtu": 1500}, {ANON: 401, READONLY: 403, ADMIN: 200}),
+    ("DELETE", f"/api/v1/interfaces/{IFACE}", None, {ANON: 401, READONLY: 403, ADMIN: 204}),
+    (
+        "POST",
+        f"/api/v1/interfaces/{IFACE}/addresses",
+        {"address": "10.9.9.9/24"},
+        {ANON: 401, READONLY: 403, ADMIN: 201},
+    ),
+    ("POST", f"/api/v1/addresses/{ADDR}/primary", None, {ANON: 401, READONLY: 403, ADMIN: 200}),
+    ("DELETE", f"/api/v1/addresses/{ADDR}", None, {ANON: 401, READONLY: 403, ADMIN: 204}),
+    ("GET", "/api/v1/networks", None, {ANON: 401, READONLY: 200, ADMIN: 200}),
+    (
+        "POST",
+        "/api/v1/networks",
+        {"name": "N", "cidr": "10.50.0.0/24"},
+        {ANON: 401, READONLY: 403, ADMIN: 201},
+    ),
+    ("GET", f"/api/v1/networks/{NET}", None, {ANON: 401, READONLY: 200, ADMIN: 200}),
+    ("PATCH", f"/api/v1/networks/{NET}", {"name": "Neu"}, {ANON: 401, READONLY: 403, ADMIN: 200}),
+    ("DELETE", f"/api/v1/networks/{NET}", None, {ANON: 401, READONLY: 403, ADMIN: 204}),
+    # Jobs
+    ("GET", "/api/v1/jobs", None, {ANON: 401, READONLY: 200, ADMIN: 200}),
+    ("GET", "/api/v1/jobs/kinds", None, {ANON: 401, READONLY: 200, ADMIN: 200}),
+    (
+        "POST",
+        "/api/v1/jobs",
+        {"kind": "maintenance.purge_jobs"},
+        {ANON: 401, READONLY: 403, ADMIN: 201},
+    ),
+    ("GET", f"/api/v1/jobs/{JOB}", None, {ANON: 401, READONLY: 200, ADMIN: 200}),
+    ("POST", f"/api/v1/jobs/{JOB}/cancel", None, {ANON: 401, READONLY: 403, ADMIN: 200}),
+    ("POST", f"/api/v1/jobs/{JOB}/retry", None, {ANON: 401, READONLY: 403, ADMIN: 409}),
 ]
 
 
@@ -96,10 +161,44 @@ async def test_permission_matrix(
         headers.update(csrf(client))
     if method == "PATCH":
         headers["If-Match"] = '"1"'
-    response = await client.request(
-        method, path.replace(TARGET, str(target)), json=body, headers=headers
-    )
+    ids = await _fixtures(app)
+    url = path.replace(TARGET, str(target))
+    for placeholder, value in ids.items():
+        url = url.replace(placeholder, value)
+    response = await client.request(method, url, json=body, headers=headers)
     assert response.status_code == expected[identity], response.text
+
+
+async def _fixtures(app: FastAPI) -> dict[str, str]:
+    """Legt je ein Asset, Interface, Adresse, Netz und Job für die Rechtematrix an."""
+    from nexora.db.models import (
+        Asset,
+        AssetType,
+        Interface,
+        IpAddress,
+        Job,
+        Network,
+    )
+
+    async with app.state.session_factory() as db:
+        asset = Asset(name="matrix", asset_type=AssetType.VM)
+        db.add(asset)
+        await db.flush()
+        iface = Interface(asset_id=asset.id, name="eth0")
+        db.add(iface)
+        await db.flush()
+        addr = IpAddress(interface_id=iface.id, address="10.8.8.8/24")
+        net = Network(name="matrix", cidr="10.77.0.0/24")
+        job = Job(kind="maintenance.purge_jobs", idempotent=True)
+        db.add_all([addr, net, job])
+        await db.commit()
+        return {
+            ASSET: str(asset.id),
+            IFACE: str(iface.id),
+            ADDR: str(addr.id),
+            NET: str(net.id),
+            JOB: str(job.id),
+        }
 
 
 # -------------------------------------------------------------- Verwaltung

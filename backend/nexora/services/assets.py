@@ -1,0 +1,579 @@
+"""Assets mit Schnittstellen, IP-Adressen, Fakten und Identitäten (manuelle Pflege)."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import ipaddress
+import json
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import Text, and_, cast, delete, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from nexora.core.errors import ConflictError, NotFoundError, ValidationFailed, VersionConflict
+from nexora.db.models import (
+    Asset,
+    AssetFact,
+    AssetIdentity,
+    AssetStatus,
+    AssetType,
+    IdentityKind,
+    Interface,
+    IpAddress,
+    RecordSource,
+    User,
+)
+from nexora.services import history
+from nexora.services.networks import reassign_addresses
+
+# Felder, die von Hand gepflegt werden; werden sie gesetzt, sperrt Nexora sie für
+# spätere Discovery-Läufe (locked_fields).
+EDITABLE_FIELDS = (
+    "name",
+    "asset_type",
+    "status",
+    "parent_id",
+    "hostname",
+    "description",
+    "location",
+    "manufacturer",
+    "model",
+    "serial_number",
+    "tags",
+)
+MAX_PARENT_DEPTH = 32
+
+
+# --------------------------------------------------------------------- Abfragen
+
+
+@dataclass(frozen=True)
+class AssetFilter:
+    q: str | None = None
+    asset_type: AssetType | None = None
+    status: AssetStatus | None = None
+    parent_id: uuid.UUID | None = None
+    tag: str | None = None
+
+
+def encode_cursor(name: str, asset_id: uuid.UUID) -> str:
+    raw = json.dumps([name, str(asset_id)]).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str) -> tuple[str, uuid.UUID]:
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        name, asset_id = json.loads(base64.urlsafe_b64decode(padded))
+        return str(name), uuid.UUID(asset_id)
+    except (ValueError, TypeError, binascii.Error):
+        raise ValidationFailed("Ungültiger Cursor.") from None
+
+
+async def list_assets(
+    db: AsyncSession, flt: AssetFilter, *, limit: int, cursor: str | None
+) -> tuple[list[Asset], str | None]:
+    stmt = select(Asset)
+    if flt.q:
+        pattern = "%" + flt.q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        # Suche auch über IP-Adressen und MACs der Schnittstellen
+        address_match = (
+            select(Interface.asset_id)
+            .outerjoin(IpAddress, IpAddress.interface_id == Interface.id)
+            .where(
+                or_(
+                    func.host(IpAddress.address).ilike(pattern),
+                    cast(Interface.mac, Text).ilike(pattern),
+                )
+            )
+        )
+        stmt = stmt.where(
+            or_(
+                Asset.name.ilike(pattern),
+                Asset.hostname.ilike(pattern),
+                Asset.description.ilike(pattern),
+                Asset.id.in_(address_match),
+            )
+        )
+    if flt.asset_type:
+        stmt = stmt.where(Asset.asset_type == flt.asset_type)
+    if flt.status:
+        stmt = stmt.where(Asset.status == flt.status)
+    if flt.parent_id:
+        stmt = stmt.where(Asset.parent_id == flt.parent_id)
+    if flt.tag:
+        stmt = stmt.where(Asset.tags.contains([flt.tag]))
+    if cursor:
+        name, last_id = decode_cursor(cursor)
+        stmt = stmt.where(or_(Asset.name > name, and_(Asset.name == name, Asset.id > last_id)))
+    rows = list((await db.execute(stmt.order_by(Asset.name, Asset.id).limit(limit + 1))).scalars())
+    next_cursor = None
+    if len(rows) > limit:
+        rows = rows[:limit]
+        next_cursor = encode_cursor(rows[-1].name, rows[-1].id)
+    return rows, next_cursor
+
+
+async def get_asset(db: AsyncSession, asset_id: uuid.UUID, *, for_update: bool = False) -> Asset:
+    asset = await db.get(Asset, asset_id, with_for_update=for_update)
+    if asset is None:
+        raise NotFoundError("Asset nicht gefunden.")
+    return asset
+
+
+async def asset_details(db: AsyncSession, asset: Asset) -> dict[str, Any]:
+    interfaces = list(
+        (
+            await db.execute(
+                select(Interface).where(Interface.asset_id == asset.id).order_by(Interface.name)
+            )
+        ).scalars()
+    )
+    addresses = list(
+        (
+            await db.execute(
+                select(IpAddress)
+                .join(Interface, Interface.id == IpAddress.interface_id)
+                .where(Interface.asset_id == asset.id)
+                .order_by(IpAddress.address)
+            )
+        ).scalars()
+    )
+    facts = list(
+        (
+            await db.execute(
+                select(AssetFact).where(AssetFact.asset_id == asset.id).order_by(AssetFact.key)
+            )
+        ).scalars()
+    )
+    children = list(
+        (
+            await db.execute(select(Asset).where(Asset.parent_id == asset.id).order_by(Asset.name))
+        ).scalars()
+    )
+    parent = await db.get(Asset, asset.parent_id) if asset.parent_id else None
+    return {
+        "interfaces": interfaces,
+        "addresses": addresses,
+        "facts": facts,
+        "children": children,
+        "parent": parent,
+    }
+
+
+async def counts_by_type(db: AsyncSession) -> dict[str, int]:
+    rows = await db.execute(
+        select(Asset.asset_type, func.count())
+        .where(Asset.status != AssetStatus.RETIRED)
+        .group_by(Asset.asset_type)
+    )
+    return {t.value: int(c) for t, c in rows.all()}
+
+
+# --------------------------------------------------------------------- Prüfungen
+
+
+async def _check_parent(
+    db: AsyncSession, asset_id: uuid.UUID | None, parent_id: uuid.UUID | None
+) -> None:
+    """Übergeordnetes Asset muss existieren und darf keinen Kreis bilden."""
+    if parent_id is None:
+        return
+    current: uuid.UUID | None = parent_id
+    for _ in range(MAX_PARENT_DEPTH):
+        if current is None:
+            return
+        if asset_id is not None and current == asset_id:
+            raise ValidationFailed("Ein Asset kann nicht unter sich selbst eingeordnet werden.")
+        parent = await db.get(Asset, current)
+        if parent is None:
+            if current == parent_id:
+                raise ValidationFailed("Das übergeordnete Asset existiert nicht.")
+            return
+        current = parent.parent_id
+    raise ValidationFailed("Die Hierarchie ist zu tief verschachtelt.")
+
+
+async def _sync_identity(
+    db: AsyncSession,
+    asset: Asset,
+    kind: IdentityKind,
+    value: str | None,
+    *,
+    previous: str | None = None,
+) -> None:
+    """Hält die Identität eines Feldes (Seriennummer, Hostname) aktuell."""
+    if previous and previous != value:
+        await db.execute(
+            delete(AssetIdentity).where(
+                AssetIdentity.asset_id == asset.id,
+                AssetIdentity.kind == kind,
+                AssetIdentity.value == previous.lower(),
+            )
+        )
+    if not value:
+        return
+    normalized = value.lower()
+    existing = (
+        await db.execute(
+            select(AssetIdentity).where(
+                AssetIdentity.kind == kind, AssetIdentity.value == normalized
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        if existing.asset_id != asset.id:
+            other = await db.get(Asset, existing.asset_id)
+            label = {"serial": "Seriennummer", "hostname": "Hostname", "mac": "MAC-Adresse"}.get(
+                kind.value, kind.value
+            )
+            raise ConflictError(
+                f"{label} {value} gehört bereits zum Asset „{other.name if other else '?'}“."
+            )
+        return
+    db.add(
+        AssetIdentity(asset_id=asset.id, kind=kind, value=normalized, source=RecordSource.MANUAL)
+    )
+
+
+# --------------------------------------------------------------------- Assets
+
+
+async def create_asset(db: AsyncSession, data: dict[str, Any], actor: User) -> Asset:
+    await _check_parent(db, None, data.get("parent_id"))
+    asset = Asset(**data, source=RecordSource.MANUAL)
+    asset.locked_fields = sorted(k for k, v in data.items() if v not in (None, [], ""))
+    db.add(asset)
+    await db.flush()
+    await _sync_identity(db, asset, IdentityKind.SERIAL, asset.serial_number)
+    await _sync_identity(db, asset, IdentityKind.HOSTNAME, asset.hostname)
+    await history.record(
+        db,
+        object_type="asset",
+        object_id=asset.id,
+        asset_id=asset.id,
+        action="created",
+        changes={k: history.jsonable(v) for k, v in data.items() if v not in (None, [])},
+        actor=actor,
+    )
+    await db.flush()
+    await db.refresh(asset)
+    return asset
+
+
+async def update_asset(
+    db: AsyncSession, asset: Asset, data: dict[str, Any], *, expected_version: int, actor: User
+) -> Asset:
+    if asset.version != expected_version:
+        raise VersionConflict()
+    if "parent_id" in data:
+        await _check_parent(db, asset.id, data["parent_id"])
+    previous_serial, previous_hostname = asset.serial_number, asset.hostname
+    diff = history.apply_changes(asset, data)
+    if not diff:
+        return asset
+    asset.locked_fields = sorted(set(asset.locked_fields) | set(diff))
+    asset.version += 1
+    if "serial_number" in diff:
+        await _sync_identity(
+            db, asset, IdentityKind.SERIAL, asset.serial_number, previous=previous_serial
+        )
+    if "hostname" in diff:
+        await _sync_identity(
+            db, asset, IdentityKind.HOSTNAME, asset.hostname, previous=previous_hostname
+        )
+    await history.record(
+        db,
+        object_type="asset",
+        object_id=asset.id,
+        asset_id=asset.id,
+        action="updated",
+        changes=diff,
+        actor=actor,
+    )
+    await db.flush()
+    await db.refresh(asset)
+    return asset
+
+
+async def delete_asset(db: AsyncSession, asset: Asset, actor: User) -> None:
+    snapshot = {k: history.jsonable(getattr(asset, k)) for k in ("name", "asset_type", "hostname")}
+    asset_id = asset.id
+    await db.delete(asset)
+    await db.flush()
+    await history.record(
+        db,
+        object_type="asset",
+        object_id=asset_id,
+        asset_id=asset_id,
+        action="deleted",
+        changes=snapshot,
+        actor=actor,
+    )
+
+
+async def asset_history(
+    db: AsyncSession, asset_id: uuid.UUID, *, limit: int, before_id: int | None
+) -> list[Any]:
+    from nexora.db.models import ChangeEvent
+
+    stmt = (
+        select(ChangeEvent)
+        .where(ChangeEvent.asset_id == asset_id)
+        .order_by(ChangeEvent.id.desc())
+        .limit(limit)
+    )
+    if before_id is not None:
+        stmt = stmt.where(ChangeEvent.id < before_id)
+    return list((await db.execute(stmt)).scalars())
+
+
+# --------------------------------------------------------------------- Fakten
+
+
+async def set_fact(db: AsyncSession, asset: Asset, key: str, value: Any, actor: User) -> AssetFact:
+    fact = (
+        await db.execute(
+            select(AssetFact).where(AssetFact.asset_id == asset.id, AssetFact.key == key)
+        )
+    ).scalar_one_or_none()
+    old = fact.value if fact else None
+    if fact is None:
+        fact = AssetFact(asset_id=asset.id, key=key, value=value, source=RecordSource.MANUAL)
+        db.add(fact)
+    else:
+        fact.value = value
+        fact.source = RecordSource.MANUAL
+        fact.collected_at = func.now()
+    await db.flush()
+    if old != value:
+        await history.record(
+            db,
+            object_type="fact",
+            object_id=f"{asset.id}:{key}",
+            asset_id=asset.id,
+            action="updated" if old is not None else "created",
+            changes={key: {"old": old, "new": value}},
+            actor=actor,
+        )
+    await db.refresh(fact)
+    return fact
+
+
+async def delete_fact(db: AsyncSession, asset: Asset, key: str, actor: User) -> None:
+    fact = (
+        await db.execute(
+            select(AssetFact).where(AssetFact.asset_id == asset.id, AssetFact.key == key)
+        )
+    ).scalar_one_or_none()
+    if fact is None:
+        raise NotFoundError("Eigenschaft nicht gefunden.")
+    await history.record(
+        db,
+        object_type="fact",
+        object_id=f"{asset.id}:{key}",
+        asset_id=asset.id,
+        action="deleted",
+        changes={key: {"old": fact.value, "new": None}},
+        actor=actor,
+    )
+    await db.delete(fact)
+
+
+# --------------------------------------------------------------- Schnittstellen
+
+
+async def get_interface(db: AsyncSession, interface_id: uuid.UUID) -> Interface:
+    interface = await db.get(Interface, interface_id)
+    if interface is None:
+        raise NotFoundError("Schnittstelle nicht gefunden.")
+    return interface
+
+
+async def _sync_mac(db: AsyncSession, asset: Asset, new: str | None, old: str | None) -> None:
+    await _sync_identity(db, asset, IdentityKind.MAC, new, previous=old)
+
+
+async def create_interface(
+    db: AsyncSession, asset: Asset, data: dict[str, Any], actor: User
+) -> Interface:
+    interface = Interface(asset_id=asset.id, **data)
+    db.add(interface)
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise ConflictError(
+            f"Die Schnittstelle {data['name']} gibt es an diesem Asset schon."
+        ) from None
+    await _sync_mac(db, asset, interface.mac, None)
+    await history.record(
+        db,
+        object_type="interface",
+        object_id=interface.id,
+        asset_id=asset.id,
+        action="created",
+        changes={k: history.jsonable(v) for k, v in data.items() if v not in (None, [])},
+        actor=actor,
+    )
+    await db.flush()
+    await db.refresh(interface)
+    return interface
+
+
+async def update_interface(
+    db: AsyncSession, interface: Interface, data: dict[str, Any], actor: User
+) -> Interface:
+    asset = await get_asset(db, interface.asset_id)
+    old_mac = str(interface.mac) if interface.mac else None
+    diff = history.apply_changes(interface, data)
+    if not diff:
+        return interface
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise ConflictError("Eine Schnittstelle mit diesem Namen gibt es schon.") from None
+    if "mac" in diff:
+        await _sync_mac(db, asset, data.get("mac"), old_mac)
+    await history.record(
+        db,
+        object_type="interface",
+        object_id=interface.id,
+        asset_id=asset.id,
+        action="updated",
+        changes=diff,
+        actor=actor,
+    )
+    await db.flush()
+    await db.refresh(interface)
+    return interface
+
+
+async def delete_interface(db: AsyncSession, interface: Interface, actor: User) -> None:
+    asset = await get_asset(db, interface.asset_id)
+    if interface.mac:
+        await _sync_mac(db, asset, None, str(interface.mac))
+    await history.record(
+        db,
+        object_type="interface",
+        object_id=interface.id,
+        asset_id=asset.id,
+        action="deleted",
+        changes={"name": interface.name, "mac": history.jsonable(interface.mac)},
+        actor=actor,
+    )
+    await db.delete(interface)
+
+
+# -------------------------------------------------------------------- Adressen
+
+
+def parse_interface_address(value: str) -> str:
+    """Adresse mit optionaler Präfixlänge (192.168.10.5 oder 192.168.10.5/24)."""
+    try:
+        iface = ipaddress.ip_interface(value)
+    except ValueError:
+        raise ValidationFailed(f"'{value}' ist keine gültige IP-Adresse.") from None
+    if iface.ip.is_unspecified or iface.ip.is_multicast:
+        raise ValidationFailed(f"'{value}' ist als Host-Adresse nicht zulässig.")
+    return str(iface)
+
+
+async def conflicting_addresses(
+    db: AsyncSession, address: str, exclude: uuid.UUID | None
+) -> list[str]:
+    """Andere Assets mit derselben IP-Adresse (Hinweis auf Konflikt, kein Fehler)."""
+    host = str(ipaddress.ip_interface(address).ip)
+    stmt = (
+        select(Asset.name)
+        .join(Interface, Interface.asset_id == Asset.id)
+        .join(IpAddress, IpAddress.interface_id == Interface.id)
+        .where(func.host(IpAddress.address) == host)
+    )
+    if exclude is not None:
+        stmt = stmt.where(IpAddress.id != exclude)
+    return sorted(set((await db.execute(stmt)).scalars()))
+
+
+async def get_address(db: AsyncSession, address_id: uuid.UUID) -> IpAddress:
+    address = await db.get(IpAddress, address_id)
+    if address is None:
+        raise NotFoundError("IP-Adresse nicht gefunden.")
+    return address
+
+
+async def add_address(
+    db: AsyncSession, interface: Interface, raw: str, is_primary: bool, actor: User
+) -> IpAddress:
+    address_text = parse_interface_address(raw)
+    if is_primary:
+        await _clear_primary(db, interface.asset_id)
+    address = IpAddress(interface_id=interface.id, address=address_text, is_primary=is_primary)
+    db.add(address)
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise ConflictError(
+            f"{address_text} ist dieser Schnittstelle bereits zugeordnet."
+        ) from None
+    await reassign_addresses(db)
+    await history.record(
+        db,
+        object_type="ip_address",
+        object_id=address.id,
+        asset_id=interface.asset_id,
+        action="created",
+        changes={"address": address_text, "interface": interface.name, "is_primary": is_primary},
+        actor=actor,
+    )
+    await db.flush()
+    await db.refresh(address)
+    return address
+
+
+async def _clear_primary(db: AsyncSession, asset_id: uuid.UUID) -> None:
+    await db.execute(
+        update(IpAddress)
+        .where(
+            IpAddress.interface_id.in_(select(Interface.id).where(Interface.asset_id == asset_id))
+        )
+        .values(is_primary=False)
+    )
+
+
+async def set_primary(db: AsyncSession, address: IpAddress, actor: User) -> IpAddress:
+    interface = await get_interface(db, address.interface_id)
+    await _clear_primary(db, interface.asset_id)
+    address.is_primary = True
+    await history.record(
+        db,
+        object_type="ip_address",
+        object_id=address.id,
+        asset_id=interface.asset_id,
+        action="updated",
+        changes={"is_primary": {"old": False, "new": True}},
+        actor=actor,
+    )
+    await db.flush()
+    await db.refresh(address)
+    return address
+
+
+async def delete_address(db: AsyncSession, address: IpAddress, actor: User) -> None:
+    interface = await get_interface(db, address.interface_id)
+    await history.record(
+        db,
+        object_type="ip_address",
+        object_id=address.id,
+        asset_id=interface.asset_id,
+        action="deleted",
+        changes={"address": history.jsonable(address.address)},
+        actor=actor,
+    )
+    await db.delete(address)

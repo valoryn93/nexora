@@ -26,7 +26,15 @@ async function fetchMe(): Promise<Me | null> {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 60_000 });
+  // Regelmäßig und beim Zurückkehren zum Tab prüfen, ob die Sitzung noch gilt, z. B.
+  // nachdem sie auf einem anderen Gerät beendet wurde.
+  const query = useQuery({
+    queryKey: ME_KEY,
+    queryFn: fetchMe,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
 
   const refresh = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ME_KEY });
@@ -41,8 +49,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await api.post("/auth/logout");
     } finally {
-      queryClient.clear();
+      // Erst den Benutzer zurücksetzen (aktive Beobachter werden benachrichtigt und die
+      // Routen leiten zur Anmeldung um), dann alle übrigen zwischengespeicherten Daten
+      // verwerfen. Ein pauschales clear() würde die laufende Abfrage vom Beobachter
+      // trennen; die Oberfläche bliebe dann mit veralteten Daten angemeldet.
       queryClient.setQueryData(ME_KEY, null);
+      queryClient.removeQueries({
+        predicate: (q) => !(q.queryKey[0] === ME_KEY[0] && q.queryKey[1] === ME_KEY[1]),
+      });
     }
   }, [queryClient]);
 

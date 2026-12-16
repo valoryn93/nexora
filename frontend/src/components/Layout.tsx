@@ -77,6 +77,15 @@ export default function Layout() {
         <NavLink to="/" end className={navClass}>
           Übersicht
         </NavLink>
+        <NavLink to="/assets" className={navClass}>
+          Assets
+        </NavLink>
+        <NavLink to="/netze" className={navClass}>
+          Netze
+        </NavLink>
+        <NavLink to="/jobs" className={navClass}>
+          Jobs
+        </NavLink>
         {isAdmin && (
           <>
             <NavLink to="/benutzer" className={navClass}>

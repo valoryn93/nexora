@@ -2,6 +2,7 @@
 
 Befehle:
     serve           API-Server starten (von systemd aufgerufen)
+    worker          Job-Worker mit Scheduler starten (von systemd aufgerufen)
     migrate         Datenbank auf den neuesten Stand bringen
     check-config    Konfiguration prüfen und (ohne Secrets) ausgeben
     status          Version, Datenbankrevision und Installations-ID anzeigen
@@ -184,6 +185,13 @@ def _cmd_serve(settings: Settings, _: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_worker(settings: Settings, _: argparse.Namespace) -> int:
+    from nexora.jobs.worker import run_worker
+
+    asyncio.run(run_worker(settings))
+    return EXIT_OK
+
+
 Handler = Callable[[Settings, argparse.Namespace], int]
 
 
@@ -198,6 +206,7 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, Handler]]:
         return sub.add_parser(name, help=help_text)
 
     add("serve", _cmd_serve, "API-Server starten")
+    add("worker", _cmd_worker, "Job-Worker mit Scheduler starten")
     add("migrate", _cmd_migrate, "Datenbankmigrationen ausführen")
     add("check-config", _cmd_check_config, "Konfiguration prüfen und ausgeben")
     add("status", _cmd_status, "Version, Datenbankrevision und Installations-ID")

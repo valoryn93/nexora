@@ -21,7 +21,13 @@ NEW_PASSWORD = "Neues-Langes-Kennwort-2026"
 
 async def reset_users(app: FastAPI) -> None:
     async with app.state.session_factory() as db:
-        await db.execute(text("TRUNCATE app_user, auth_session, recovery_code, secret CASCADE"))
+        await db.execute(
+            text(
+                "TRUNCATE app_user, auth_session, recovery_code, secret, asset, asset_identity, "
+                "asset_fact, interface, ip_address, network, job, job_log, worker_heartbeat "
+                "CASCADE"
+            )
+        )
         await db.commit()
 
 

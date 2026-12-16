@@ -1,0 +1,201 @@
+/** Typen und Beschriftungen für Bestand und Jobs. */
+
+export type AssetType =
+  | "pve_node" | "lxc" | "vm" | "pbs" | "server" | "nas" | "router" | "firewall" | "switch"
+  | "access_point" | "home_assistant" | "client" | "printer" | "iot" | "other";
+export type AssetStatus = "active" | "inactive" | "missing" | "retired";
+export type Source = "manual" | "discovery";
+
+export const ASSET_TYPE_LABEL: Record<AssetType, string> = {
+  pve_node: "Proxmox-Host",
+  lxc: "LXC-Container",
+  vm: "Virtuelle Maschine",
+  pbs: "Proxmox Backup Server",
+  server: "Server",
+  nas: "NAS",
+  router: "Router",
+  firewall: "Firewall",
+  switch: "Switch",
+  access_point: "Access Point",
+  home_assistant: "Home Assistant",
+  client: "Client",
+  printer: "Drucker",
+  iot: "IoT-Gerät",
+  other: "Sonstiges",
+};
+
+export const ASSET_STATUS_LABEL: Record<AssetStatus, string> = {
+  active: "Aktiv",
+  inactive: "Inaktiv",
+  missing: "Nicht mehr gesehen",
+  retired: "Ausgemustert",
+};
+
+export const FIELD_LABEL: Record<string, string> = {
+  name: "Name",
+  asset_type: "Typ",
+  status: "Status",
+  parent_id: "Übergeordnet",
+  hostname: "Hostname",
+  description: "Beschreibung",
+  location: "Standort",
+  manufacturer: "Hersteller",
+  model: "Modell",
+  serial_number: "Seriennummer",
+  tags: "Tags",
+  vlan_id: "VLAN",
+  cidr: "Netz",
+  gateway: "Gateway",
+  purpose: "Zweck",
+  mac: "MAC",
+  mtu: "MTU",
+  vlan_ids: "VLANs",
+  bridge: "Bridge",
+  address: "Adresse",
+  is_primary: "Primär",
+};
+
+export type Asset = {
+  id: string;
+  name: string;
+  asset_type: AssetType;
+  status: AssetStatus;
+  parent_id: string | null;
+  hostname: string | null;
+  description: string | null;
+  location: string | null;
+  manufacturer: string | null;
+  model: string | null;
+  serial_number: string | null;
+  tags: string[];
+  source: Source;
+  locked_fields: string[];
+  last_seen_at: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+};
+
+export type AssetRef = { id: string; name: string; asset_type: AssetType };
+export type AssetPage = { items: Asset[]; next_cursor: string | null };
+
+export type Interface = {
+  id: string;
+  name: string;
+  mac: string | null;
+  mtu: number | null;
+  vlan_ids: number[];
+  bridge: string | null;
+  description: string | null;
+  source: Source;
+};
+
+export type Address = {
+  id: string;
+  interface_id: string;
+  address: string;
+  network_id: string | null;
+  is_primary: boolean;
+  source: Source;
+  conflicts: string[];
+};
+
+export type Fact = { key: string; value: unknown; source: Source; collected_at: string };
+
+export type AssetDetail = {
+  asset: Asset;
+  parent: AssetRef | null;
+  children: AssetRef[];
+  interfaces: Interface[];
+  addresses: Address[];
+  facts: Fact[];
+};
+
+export type ChangeEvent = {
+  id: number;
+  occurred_at: string;
+  object_type: string;
+  object_id: string;
+  action: string;
+  changes: Record<string, unknown>;
+  source: Source;
+  username: string | null;
+};
+
+export type Network = {
+  id: string;
+  name: string;
+  vlan_id: number | null;
+  cidr: string;
+  gateway: string | null;
+  purpose: string | null;
+  description: string | null;
+  address_count: number;
+  capacity: number;
+  version: number;
+};
+
+export type NetworkDetail = {
+  network: Network;
+  addresses: { address: string; asset: AssetRef; interface: string; is_primary: boolean }[];
+};
+
+export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+
+export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
+  queued: "Wartet",
+  running: "Läuft",
+  succeeded: "Erfolgreich",
+  failed: "Fehlgeschlagen",
+  cancelled: "Abgebrochen",
+  interrupted: "Unterbrochen",
+};
+
+export type Job = {
+  id: string;
+  kind: string;
+  label: string;
+  status: JobStatus;
+  payload: Record<string, unknown>;
+  idempotent: boolean;
+  attempts: number;
+  max_attempts: number;
+  progress: number;
+  cancel_requested: boolean;
+  worker_id: string | null;
+  error: string | null;
+  result: Record<string, unknown> | null;
+  created_at: string;
+  run_after: string;
+  started_at: string | null;
+  finished_at: string | null;
+};
+
+export type JobPage = { items: Job[]; next_cursor: string | null };
+export type JobLog = { id: number; logged_at: string; level: string; message: string };
+export type JobDetail = { job: Job; logs: JobLog[] };
+export type JobKind = { kind: string; label: string; idempotent: boolean; manual: boolean };
+
+export type SystemStatus = {
+  version: string;
+  workers: { worker_id: string; hostname: string; version: string; started_at: string; last_seen_at: string; current_job_id: string | null }[];
+  queued_jobs: number;
+  running_jobs: number;
+  oldest_queued_seconds: number | null;
+  failed_jobs_24h: number;
+  schedules: { name: string; kind: string; label: string; interval_seconds: number; enabled: boolean; last_enqueued_at: string | null }[];
+};
+
+export type Summary = {
+  assets_by_type: Partial<Record<AssetType, number>>;
+  networks: number;
+  workers_online: number;
+  failed_jobs_24h: number;
+};
+
+export function formatValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "–";
+  if (Array.isArray(value)) return value.length ? value.join(", ") : "–";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}

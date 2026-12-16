@@ -1,0 +1,200 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import App, { createQueryClient } from "../App";
+import { ADMIN, READER, mockApi, problem } from "../test/mockApi";
+
+function renderAt(path: string) {
+  window.history.pushState({}, "", path);
+  return render(<App client={createQueryClient()} />);
+}
+
+beforeEach(() => {
+  document.cookie = "__Host-nexora_csrf=t; Secure; Path=/";
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const asset = {
+  id: "a1", name: "pve01", asset_type: "pve_node", status: "active", parent_id: null,
+  hostname: "pve01.lan", description: null, location: "Keller", manufacturer: null, model: null,
+  serial_number: null, tags: ["kern"], source: "manual", locked_fields: ["name"], last_seen_at: null,
+  created_at: "2026-12-16T06:00:00Z", updated_at: "2026-12-16T06:00:00Z", version: 3,
+};
+const detail = {
+  asset, parent: null, children: [{ id: "a2", name: "dns01", asset_type: "lxc" }],
+  interfaces: [{ id: "i1", name: "vmbr0", mac: "bc:24:11:00:00:01", mtu: 1500, vlan_ids: [10], bridge: null, description: null, source: "manual" }],
+  addresses: [{ id: "ip1", interface_id: "i1", address: "192.168.10.2/24", network_id: null, is_primary: true, source: "manual", conflicts: ["anderes"] }],
+  facts: [{ key: "os.version", value: "13", source: "manual", collected_at: "2026-12-16T06:00:00Z" }],
+};
+
+describe("Assets", () => {
+  it("listet und filtert Assets", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: READER },
+      "GET /assets": { status: 200, body: { items: [asset], next_cursor: null } },
+    });
+    const user = userEvent.setup();
+    renderAt("/assets");
+    expect(await screen.findByText("pve01")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Neues Asset" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Suche"), "192.168");
+    await user.selectOptions(screen.getByLabelText("Typ"), "lxc");
+    await user.click(screen.getByRole("button", { name: "Suchen" }));
+    await waitFor(() =>
+      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("q=192.168") && String(url).includes("asset_type=lxc"))).toBe(true),
+    );
+    expect(calls.filter((c) => c.path === "/assets").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("legt ein Asset an", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /assets": { status: 200, body: { items: [asset], next_cursor: null } },
+      "POST /assets": { status: 201, body: { ...detail, asset: { ...asset, id: "a9", name: "dns02" } } },
+      "GET /assets/a9": { status: 200, body: { ...detail, asset: { ...asset, id: "a9", name: "dns02" } } },
+    });
+    const user = userEvent.setup();
+    renderAt("/assets/neu");
+    await user.type(await screen.findByLabelText("Name"), "dns02");
+    await user.selectOptions(screen.getByLabelText("Übergeordnetes Asset"), "a1");
+    await user.type(screen.getByLabelText("Tags"), "dns, kritisch");
+    await user.click(screen.getByRole("button", { name: "Anlegen" }));
+    expect(await screen.findByRole("heading", { name: "dns02" })).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({
+      name: "dns02", asset_type: "lxc", parent_id: "a1", tags: ["dns", "kritisch"], hostname: null,
+    });
+  });
+
+  it("bearbeitet mit Versionsprüfung und meldet Konflikte", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /assets": { status: 200, body: { items: [], next_cursor: null } },
+      "GET /assets/a1": { status: 200, body: detail },
+      "PATCH /assets/a1": problem(412, "version_conflict", "Datensatz wurde zwischenzeitlich geändert"),
+    });
+    const user = userEvent.setup();
+    renderAt("/assets/a1/bearbeiten");
+    const location = await screen.findByLabelText("Standort");
+    await user.clear(location);
+    await user.type(location, "Rack");
+    await user.click(screen.getByRole("button", { name: "Speichern" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("zwischenzeitlich geändert");
+    expect(calls.find((c) => c.method === "PATCH")?.headers["If-Match"]).toBe('"3"');
+  });
+
+  it("zeigt Details, Schnittstellen und Konflikte", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /assets/a1": { status: 200, body: detail },
+      "POST /interfaces/i1/addresses": { status: 201, body: {} },
+      "GET /assets/a1/history": {
+        status: 200,
+        body: [{ id: 1, occurred_at: "2026-12-16T06:00:00Z", object_type: "asset", object_id: "a1", action: "updated", changes: { location: { old: null, new: "Keller" } }, source: "manual", username: "admin" }],
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/assets/a1");
+    expect(await screen.findByText("pve01.lan")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "dns01" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Schnittstellen" }));
+    expect(screen.getByText("192.168.10.2/24")).toBeInTheDocument();
+    expect(screen.getByText("auch bei anderes")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("IP-Adresse für vmbr0"), "10.0.0.2/8");
+    await user.click(within(screen.getByRole("form", { name: "Adresse für vmbr0 hinzufügen" })).getByRole("button", { name: "Hinzufügen" }));
+    await waitFor(() => expect(calls.some((c) => c.path === "/interfaces/i1/addresses")).toBe(true));
+
+    await user.click(screen.getByRole("tab", { name: "Historie" }));
+    expect(await screen.findByText("Standort: – → Keller")).toBeInTheDocument();
+  });
+
+  it("speichert Eigenschaften als JSON oder Text", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /assets/a1": { status: 200, body: detail },
+      "PUT /assets/a1/facts/hardware.ram_gb": { status: 200, body: {} },
+    });
+    const user = userEvent.setup();
+    renderAt("/assets/a1");
+    await user.click(await screen.findByRole("tab", { name: "Eigenschaften" }));
+    await user.type(screen.getByLabelText("Schlüssel"), "hardware.ram_gb");
+    await user.type(screen.getByLabelText("Wert"), "64");
+    await user.click(within(screen.getByRole("form", { name: "Eigenschaft setzen" })).getByRole("button", { name: "Speichern" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ value: 64 }));
+  });
+});
+
+describe("Netze", () => {
+  it("legt ein Netz an und zeigt die Belegung", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /networks": { status: 200, body: [{ id: "n1", name: "Server", vlan_id: 10, cidr: "192.168.10.0/24", gateway: null, purpose: null, description: null, address_count: 3, capacity: 254, version: 1 }] },
+      "POST /networks": problem(422, "validation_failed", "'192.168.10.5/24' enthält gesetzte Host-Bits"),
+    });
+    const user = userEvent.setup();
+    renderAt("/netze");
+    expect(await screen.findByText("3 von 254 Adressen (1 %)")).toBeInTheDocument();
+    const form = screen.getByRole("form", { name: "Netz anlegen" });
+    await user.type(within(form).getByLabelText("Name"), "Test");
+    await user.type(within(form).getByLabelText("Netz (CIDR)"), "192.168.10.5/24");
+    await user.click(within(form).getByRole("button", { name: "Anlegen" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Host-Bits");
+    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ vlan_id: null, gateway: null });
+  });
+});
+
+describe("Jobs", () => {
+  const job = {
+    id: "j1", kind: "maintenance.purge_jobs", label: "Alte Jobs entfernen", status: "interrupted",
+    payload: {}, idempotent: false, attempts: 1, max_attempts: 1, progress: 0, cancel_requested: false,
+    worker_id: "w", error: "Worker ausgefallen", result: null, created_at: "2026-12-16T06:00:00Z",
+    run_after: "2026-12-16T06:00:00Z", started_at: null, finished_at: null,
+  };
+
+  it("startet einen Job und zeigt Details mit Protokoll", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /jobs/kinds": { status: 200, body: [{ kind: "maintenance.purge_jobs", label: "Alte Jobs entfernen", idempotent: true, manual: true }] },
+      "GET /jobs": { status: 200, body: { items: [job], next_cursor: null } },
+      "POST /jobs": { status: 201, body: job },
+      "GET /jobs/j1": { status: 200, body: { job, logs: [{ id: 1, logged_at: "2026-12-16T06:00:00Z", level: "error", message: "Worker antwortet nicht" }] } },
+      "POST /jobs/j1/retry": { status: 201, body: { ...job, id: "j2", status: "queued" } },
+      "GET /jobs/j2": { status: 200, body: { job: { ...job, id: "j2", status: "succeeded" }, logs: [] } },
+    });
+    const user = userEvent.setup();
+    renderAt("/jobs");
+    await user.click(await screen.findByRole("button", { name: "Alte Jobs entfernen" }));
+    expect(await screen.findByText("Worker antwortet nicht")).toBeInTheDocument();
+    expect(screen.getByText(/nicht automatisch wiederholt/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Erneut starten" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/jobs/j2"));
+    expect(calls.some((c) => c.path === "/jobs/j1/retry")).toBe(true);
+  });
+
+  it("zeigt Read-only keine Steuerelemente", async () => {
+    mockApi({
+      "GET /auth/me": { status: 200, body: READER },
+      "GET /jobs/j1": { status: 200, body: { job: { ...job, status: "running" }, logs: [] } },
+    });
+    renderAt("/jobs/j1");
+    expect(await screen.findByText("Läuft")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Abbrechen" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Übersicht", () => {
+  it("zeigt Kennzahlen und warnt ohne Worker", async () => {
+    mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /health": { status: 200, body: { status: "ok", database: "ok" } },
+      "GET /system/summary": { status: 200, body: { assets_by_type: { lxc: 5, vm: 2 }, networks: 4, workers_online: 0, failed_jobs_24h: 1 } },
+      "GET /system/status": { status: 200, body: { version: "0.3.0", workers: [], queued_jobs: 2, running_jobs: 0, oldest_queued_seconds: 95, failed_jobs_24h: 1, schedules: [{ name: "wartung.jobs", kind: "maintenance.purge_jobs", label: "Alte Jobs entfernen", interval_seconds: 86400, enabled: true, last_enqueued_at: null }] } },
+    });
+    renderAt("/");
+    expect(await screen.findByText("7")).toBeInTheDocument();
+    expect(screen.getByText("LXC-Container")).toBeInTheDocument();
+    expect(await screen.findByText(/Kein Worker aktiv/)).toBeInTheDocument();
+    expect(screen.getByText("Nicht aktiv")).toBeInTheDocument();
+    expect(screen.getByText(/alle 1 Tag/)).toBeInTheDocument();
+  });
+});

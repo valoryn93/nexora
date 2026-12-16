@@ -223,3 +223,58 @@ describe("Design", () => {
     expect(window.localStorage.getItem("nexora.theme")).toBe("dark");
   });
 });
+
+describe("Sitzungen", () => {
+  const sessions = [
+    { id: "s1", created_at: "2026-12-16T06:00:00Z", last_seen_at: "2026-12-16T06:00:00Z", expires_at: "2026-12-16T18:00:00Z", ip: "192.168.10.5", user_agent: "Firefox", current: true },
+    { id: "s2", created_at: "2026-12-16T05:00:00Z", last_seen_at: "2026-12-16T05:30:00Z", expires_at: "2026-12-16T17:00:00Z", ip: "192.168.10.9", user_agent: "Handy", current: false },
+  ];
+
+  it("meldet beim Beenden der eigenen Sitzung ab", async () => {
+    let loggedIn = true;
+    const calls = mockApi({
+      "GET /auth/me": () => (loggedIn ? { status: 200, body: READER } : UNAUTHENTICATED),
+      "GET /auth/sessions": { status: 200, body: sessions },
+      "POST /auth/logout": () => {
+        loggedIn = false;
+        return { status: 204 };
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/konto");
+    await user.click(await screen.findByRole("button", { name: "Diese Sitzung beenden und abmelden" }));
+    expect(await screen.findByLabelText("Benutzername")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/login");
+    expect(calls.some((c) => c.method === "POST" && c.path === "/auth/logout")).toBe(true);
+  });
+
+  it("meldet über die Kopfzeile ab", async () => {
+    let loggedIn = true;
+    mockApi({
+      "GET /auth/me": () => (loggedIn ? { status: 200, body: READER } : UNAUTHENTICATED),
+      "GET /health": HEALTH_OK,
+      "POST /auth/logout": () => {
+        loggedIn = false;
+        return { status: 204 };
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/");
+    await user.click(await screen.findByRole("button", { name: "Abmelden" }));
+    expect(await screen.findByLabelText("Benutzername")).toBeInTheDocument();
+  });
+
+  it("beendet eine fremde Sitzung ohne Abmeldung", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: READER },
+      "GET /auth/sessions": { status: 200, body: sessions },
+      "DELETE /auth/sessions/s2": { status: 204 },
+    });
+    const user = userEvent.setup();
+    renderAt("/konto");
+    await user.click(await screen.findByRole("button", { name: "Sitzung 192.168.10.9 beenden" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE")).toBe(true));
+    expect(calls.some((c) => c.path === "/auth/logout")).toBe(false);
+    expect(screen.getByRole("heading", { name: "Mein Konto" })).toBeInTheDocument();
+  });
+});
