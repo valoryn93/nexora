@@ -20,7 +20,7 @@ function RoleSelect({ value, onChange }: { value: Role; onChange: (role: Role) =
       <select
         value={value}
         onChange={(e) => onChange(e.target.value as Role)}
-        className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base font-normal dark:border-slate-700 dark:bg-slate-900"
+        className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal dark:border-slate-700 dark:bg-slate-900"
       >
         <option value="readonly">{ROLE_LABEL.readonly}</option>
         <option value="admin">{ROLE_LABEL.admin}</option>
@@ -33,13 +33,15 @@ function CreateUserForm({ onCreated }: { onCreated: (result: CreatedUser) => voi
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [role, setRole] = useState<Role>("readonly");
+  const [reveal, setReveal] = useState(false);
   const create = useMutation({
     mutationFn: () =>
-      api.post<CreatedUser>("/users", { username, display_name: displayName, role }),
+      api.post<CreatedUser>("/users", { username, display_name: displayName, role, can_reveal_secrets: reveal }),
     onSuccess: (result) => {
       setUsername("");
       setDisplayName("");
       setRole("readonly");
+      setReveal(false);
       onCreated(result);
     },
   });
@@ -70,6 +72,10 @@ function CreateUserForm({ onCreated }: { onCreated: (result: CreatedUser) => voi
       <Button type="submit" disabled={create.isPending}>
         Anlegen
       </Button>
+      <label className="flex items-center gap-2 text-sm sm:col-span-4">
+        <input type="checkbox" className="h-4 w-4" checked={reveal} onChange={(e) => setReveal(e.target.checked)} />
+        Darf Passwörter aus den Zugängen abrufen (in die Zwischenablage kopieren)
+      </label>
       {create.error && (
         <div className="sm:col-span-4">
           <Alert>{errorMessage(create.error)}</Alert>
@@ -95,7 +101,7 @@ function UserRow({ user, self, onSecret }: { user: User; self: boolean; onSecret
     }
   };
 
-  const patch = (changes: Partial<Pick<User, "role" | "is_active">>) =>
+  const patch = (changes: Partial<Pick<User, "role" | "is_active" | "can_reveal_secrets">>) =>
     run(async () => {
       await api.patch(`/users/${user.id}`, changes, { headers: { "If-Match": `"${user.version}"` } });
     });
@@ -112,6 +118,7 @@ function UserRow({ user, self, onSecret }: { user: User; self: boolean; onSecret
             {!user.is_active && " · deaktiviert"}
             {user.locked && " · gesperrt"}
             {user.totp_enabled && " · 2FA aktiv"}
+            {user.can_reveal_secrets && " · darf Passwörter abrufen"}
             {user.must_change_password && " · Startpasswort"} · Letzte Anmeldung:{" "}
             {formatDateTime(user.last_login_at)}
           </p>
@@ -124,6 +131,9 @@ function UserRow({ user, self, onSecret }: { user: User; self: boolean; onSecret
           onClick={() => patch({ role: user.role === "admin" ? "readonly" : "admin" })}
         >
           {user.role === "admin" ? "Zu „Nur lesen“" : "Zum Administrator"}
+        </Button>
+        <Button variant="secondary" onClick={() => patch({ can_reveal_secrets: !user.can_reveal_secrets })}>
+          {user.can_reveal_secrets ? "Passwortabruf entziehen" : "Passwortabruf erlauben"}
         </Button>
         {!self && (
           <Button variant="secondary" onClick={() => patch({ is_active: !user.is_active })}>

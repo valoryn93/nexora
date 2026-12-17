@@ -11,14 +11,23 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nexora.core.errors import ConflictError, NotFoundError, ValidationFailed, VersionConflict
+from nexora.core.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationFailed,
+    VersionConflict,
+)
 from nexora.db.models import AccessRef, Asset, AssetDoc, Service, User
 from nexora.services import audit
+from nexora.services.secrets import SecretStore
 
 MAX_DOC_LENGTH = 200_000
 URL_SCHEMES = ("http", "https", "ssh")
-# Zugangsreferenzen speichern bewusst keine Passwörter. Offensichtliche Versuche, eines in
-# den Notizen abzulegen, werden abgelehnt.
+# Passwörter gehören in das verschlüsselte Passwortfeld der Zugänge. Offensichtliche
+# Versuche, eines im Klartext (Notizen, Ablageort …) abzulegen, werden abgelehnt.
+PASSWORD_PURPOSE = "access_ref.password"  # noqa: S105 - Zweck (AAD), kein Passwort
+MAX_PASSWORD_LENGTH = 1000
 _PASSWORD_HINT = re.compile(
     r"\b(pass(wort|word|wd)?|kennwort|pwd|pin|secret|geheimnis)\s*[:=]\s*\S", re.IGNORECASE
 )
@@ -182,15 +191,15 @@ async def delete_service(db: AsyncSession, service: Service, actor: User) -> Non
 
 
 def _access_data(data: dict[str, Any]) -> dict[str, Any]:
-    result = dict(data)
+    result = {k: v for k, v in data.items() if k not in ("password", "remove_password")}
     if "url" in result:
         result["url"] = check_url(result["url"])
     for key in ("notes", "username", "storage_location", "name"):
         value = result.get(key)
         if value and _PASSWORD_HINT.search(value):
             raise ValidationFailed(
-                "Nexora speichert keine Passwörter. Trag hier nur ein, wo der Zugang "
-                "zu finden ist (z. B. Eintrag im Passwortmanager)."
+                "Passwörter bitte nur im Feld „Passwort“ eintragen – dort werden sie "
+                "verschlüsselt gespeichert, in Notizen und anderen Feldern stünden sie im Klartext."
             )
     return result
 
@@ -212,10 +221,21 @@ async def get_access(db: AsyncSession, ref_id: uuid.UUID) -> AccessRef:
     return ref
 
 
-async def create_access(db: AsyncSession, data: dict[str, Any], actor: User) -> AccessRef:
+def _check_password(password: str) -> None:
+    if not 1 <= len(password) <= MAX_PASSWORD_LENGTH:
+        raise ValidationFailed(f"Das Passwort muss 1 bis {MAX_PASSWORD_LENGTH} Zeichen lang sein.")
+
+
+async def create_access(
+    db: AsyncSession, data: dict[str, Any], actor: User, store: SecretStore
+) -> AccessRef:
     if data.get("asset_id") is not None:
         await _asset(db, data["asset_id"])
     ref = AccessRef(**_access_data(data))
+    password = data.get("password")
+    if password:
+        _check_password(password)
+        ref.password_secret_id = (await store.create(db, PASSWORD_PURPOSE, password)).id
     db.add(ref)
     await db.flush()
     await audit.record(
@@ -224,14 +244,20 @@ async def create_access(db: AsyncSession, data: dict[str, Any], actor: User) -> 
         actor=actor,
         object_type="access_ref",
         object_id=ref.id,
-        details={"name": ref.name},
+        details={"name": ref.name, "password": bool(password)},
     )
     await db.refresh(ref)
     return ref
 
 
 async def update_access(
-    db: AsyncSession, ref: AccessRef, data: dict[str, Any], *, expected_version: int, actor: User
+    db: AsyncSession,
+    ref: AccessRef,
+    data: dict[str, Any],
+    *,
+    expected_version: int,
+    actor: User,
+    store: SecretStore,
 ) -> AccessRef:
     if ref.version != expected_version:
         raise VersionConflict()
@@ -242,6 +268,19 @@ async def update_access(
         if getattr(ref, key) != value:
             setattr(ref, key, value)
             changed.append(key)
+    password = data.get("password")
+    if password or data.get("remove_password"):
+        if password:
+            _check_password(password)
+        old = ref.password_secret_id
+        ref.password_secret_id = (
+            (await store.create(db, PASSWORD_PURPOSE, password)).id if password else None
+        )
+        if old is not None:
+            await db.flush()
+            await store.delete(db, old)
+        if old is not None or password:
+            changed.append("password")
     if changed:
         ref.version += 1
         await db.flush()
@@ -257,7 +296,7 @@ async def update_access(
     return ref
 
 
-async def delete_access(db: AsyncSession, ref: AccessRef, actor: User) -> None:
+async def delete_access(db: AsyncSession, ref: AccessRef, actor: User, store: SecretStore) -> None:
     await audit.record(
         db,
         "access_ref.deleted",
@@ -266,5 +305,27 @@ async def delete_access(db: AsyncSession, ref: AccessRef, actor: User) -> None:
         object_id=ref.id,
         details={"name": ref.name},
     )
+    secret_id = ref.password_secret_id
     await db.delete(ref)
     await db.flush()
+    if secret_id is not None:
+        await store.delete(db, secret_id)
+
+
+async def reveal_password(db: AsyncSession, ref: AccessRef, actor: User, store: SecretStore) -> str:
+    """Gibt das Passwort für die Zwischenablage heraus – nur mit dem Recht des Benutzers;
+    jeder Abruf steht im Audit-Log (ohne den Wert)."""
+    if not actor.can_reveal_secrets:
+        raise ForbiddenError("Dir fehlt das Recht, Passwörter abzurufen.")
+    if ref.password_secret_id is None:
+        raise NotFoundError("Für diesen Zugang ist kein Passwort hinterlegt.")
+    password = await store.read(db, ref.password_secret_id, PASSWORD_PURPOSE)
+    await audit.record(
+        db,
+        "access_ref.password_revealed",
+        actor=actor,
+        object_type="access_ref",
+        object_id=ref.id,
+        details={"name": ref.name},
+    )
+    return password

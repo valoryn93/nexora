@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import logging
 import re
@@ -320,6 +321,24 @@ class PveCollector:
         for entry in entries:
             for port in str(entry.get("bridge_ports") or "").split():
                 member_of[port] = str(entry.get("iface"))
+        # Standard-Gateway des Hosts (Feld „gateway“ an der Schnittstelle, meist vmbr0)
+        for entry in entries:
+            gateway = entry.get("gateway")
+            if gateway and "pve.gateway" not in facts:
+                with contextlib.suppress(ValueError):
+                    facts["pve.gateway"] = str(ipaddress.ip_address(str(gateway)))
+        # DNS-Server des Hosts; LXC ohne eigenen Eintrag übernehmen diese
+        try:
+            dns = await self.client.get(f"/api2/json/nodes/{name}/dns")
+        except ApiError as exc:
+            await self._warn(f"DNS von Knoten {name} nicht lesbar: {exc}", partial=False)
+            dns = {}
+        if isinstance(dns, dict):
+            servers = config_nameservers(
+                {"nameserver": " ".join(str(dns.get(k) or "") for k in ("dns1", "dns2", "dns3"))}
+            )
+            if servers:
+                facts["pve.nameserver"] = servers
         for entry in sorted(entries, key=lambda e: str(e.get("iface", ""))):
             iface = str(entry.get("iface", ""))
             if iface == "lo" or not _NAME_RE.match(iface):

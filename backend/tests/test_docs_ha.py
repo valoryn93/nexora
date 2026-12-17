@@ -334,7 +334,7 @@ async def test_access_refs_never_store_passwords(admin: AsyncClient, reader: Asy
             assert response.status_code == 201  # „pw“ allein ist kein Hinweis
         else:
             assert response.status_code == 422, notes
-            assert "keine Passwörter" in response.json()["detail"]
+            assert "verschlüsselt" in response.json()["detail"]
     general = await _post(
         admin, "/access-refs", {"name": "Router-Zugang", "notes": "Aufkleber am Gerät"}
     )
@@ -400,3 +400,103 @@ async def test_warnings(admin: AsyncClient, reader: AsyncClient, app: FastAPI) -
     }
     assert warnings[0]["severity"] == "critical"
     assert any(w["asset_id"] == pbs for w in warnings)
+
+
+async def test_access_passwords_encrypted_and_permission(
+    admin: AsyncClient, reader: AsyncClient, app: FastAPI
+) -> None:
+    from nexora.db.models import AccessRef, AuditEvent, Secret, User
+
+    created = await _post(
+        admin,
+        "/access-refs",
+        {"name": "Proxmox root", "username": "root", "password": "S3hr-geheim!"},
+    )
+    assert created.status_code == 201, created.text
+    ref = created.json()
+    assert ref["has_password"] is True and "password" not in ref
+    listed = (await reader.get(f"{API}/access-refs")).json()
+    assert "S3hr-geheim!" not in str(listed) and listed[0]["has_password"] is True
+
+    # Verschlüsselt in der Datenbank
+    async with app.state.session_factory() as db:
+        row = await db.get(AccessRef, uuid.UUID(ref["id"]))
+        assert row is not None and row.password_secret_id is not None
+        secret = await db.get(Secret, row.password_secret_id)
+        assert secret is not None and b"S3hr-geheim!" not in bytes(secret.ciphertext)
+        first_secret = row.password_secret_id
+
+    # Ohne das Recht: weder Admin noch Read-only darf abrufen
+    url = f"{API}/access-refs/{ref['id']}/reveal"
+    assert (await admin.post(url, headers=csrf(admin))).status_code == 403
+    assert (await reader.post(url, headers=csrf(reader))).status_code == 403
+    assert (await reader.post(url)).status_code == 403  # ohne CSRF-Token
+
+    # Recht je Benutzer vergeben – hier dem Read-only-Benutzer
+    users = (await admin.get(f"{API}/users")).json()
+    leser = next(u for u in users if u["username"] == "leser")
+    assert leser["can_reveal_secrets"] is False
+    patched = await admin.patch(
+        f"{API}/users/{leser['id']}",
+        json={"can_reveal_secrets": True},
+        headers=csrf(admin) | {"If-Match": f'"{leser["version"]}"'},
+    )
+    assert patched.status_code == 200 and patched.json()["can_reveal_secrets"] is True
+    assert (await reader.get(f"{API}/auth/me")).json()["can_reveal_secrets"] is True
+    revealed = await reader.post(url, headers=csrf(reader))
+    assert revealed.status_code == 200 and revealed.json() == {"password": "S3hr-geheim!"}
+    assert revealed.headers["cache-control"] == "no-store"
+    # Read-only darf weiterhin nichts ändern
+    assert (
+        await reader.patch(
+            f"{API}/access-refs/{ref['id']}",
+            json={"password": "x"},
+            headers=csrf(reader) | {"If-Match": '"1"'},
+        )
+    ).status_code == 403
+
+    async with app.state.session_factory() as db:
+        events = (
+            (
+                await db.execute(
+                    select(AuditEvent).where(AuditEvent.action == "access_ref.password_revealed")
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(events) == 1 and "S3hr-geheim!" not in str(events[0].details)
+        user = await db.get(User, uuid.UUID(leser["id"]))
+        assert user is not None and user.can_reveal_secrets
+
+    # Passwort ändern ersetzt das Geheimnis, Entfernen löscht es
+    changed = await admin.patch(
+        f"{API}/access-refs/{ref['id']}",
+        json={"password": "neu-123"},
+        headers=csrf(admin) | {"If-Match": '"1"'},
+    )
+    assert changed.status_code == 200 and changed.json()["version"] == 2
+    assert (await reader.post(url, headers=csrf(reader))).json()["password"] == "neu-123"
+    async with app.state.session_factory() as db:
+        assert await db.get(Secret, first_secret) is None
+    removed = await admin.patch(
+        f"{API}/access-refs/{ref['id']}",
+        json={"remove_password": True},
+        headers=csrf(admin) | {"If-Match": '"2"'},
+    )
+    assert removed.json()["has_password"] is False
+    assert (await reader.post(url, headers=csrf(reader))).status_code == 404
+
+    # Löschen entfernt auch das Geheimnis
+    with_pw = (await _post(admin, "/access-refs", {"name": "NAS", "password": "x"})).json()
+    async with app.state.session_factory() as db:
+        stored = await db.get(AccessRef, uuid.UUID(with_pw["id"]))
+        assert stored is not None
+        secret_id = stored.password_secret_id
+    assert (
+        await admin.delete(f"{API}/access-refs/{with_pw['id']}", headers=csrf(admin))
+    ).status_code == 204
+    async with app.state.session_factory() as db:
+        assert secret_id is not None and await db.get(Secret, secret_id) is None
+    too_long = await _post(admin, "/access-refs", {"name": "x", "password": "a" * 1001})
+    assert too_long.status_code == 422

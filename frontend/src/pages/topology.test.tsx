@@ -2,7 +2,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App, { createQueryClient } from "../App";
-import { sectionFor } from "../components/Layout";
+import { SECTIONS, itemActive, sectionFor } from "../components/Layout";
+import { computeLayout, GUEST_INDENT, LEVEL } from "./topologyLayout";
 import { ADMIN, READER, mockApi } from "../test/mockApi";
 
 function renderAt(path: string) {
@@ -31,11 +32,54 @@ const GRAPH = {
 
 describe("Menü", () => {
   it("ordnet Unterseiten ihrem Bereich zu", () => {
-    expect(sectionFor("/").label).toBe("Übersicht");
-    expect(sectionFor("/snmp").label).toBe("Discovery");
-    expect(sectionFor("/discovery/freigabe").label).toBe("Discovery");
-    expect(sectionFor("/assets/a1").label).toBe("Inventar");
-    expect(sectionFor("/jobs/j1").label).toBe("Verwaltung");
+    expect(sectionFor("/")?.label).toBe("Übersicht");
+    expect(sectionFor("/snmp")?.label).toBe("Discovery");
+    expect(sectionFor("/discovery/freigabe")?.label).toBe("Discovery");
+    expect(sectionFor("/assets/a1")?.label).toBe("Inventar");
+    expect(sectionFor("/jobs/j1")?.label).toBe("Verwaltung");
+    expect(sectionFor("/system")?.label).toBe("Verwaltung");
+    expect(sectionFor("/konto")).toBeNull();
+  });
+
+  it("führt SNMP und Scan als Reiter unter Quellen", () => {
+    const discovery = SECTIONS.find((s) => s.label === "Discovery");
+    const quellen = discovery?.items.find((i) => i.label === "Quellen");
+    expect(discovery?.items.map((i) => i.label)).toEqual(["Quellen", "Freigabe", "Clients", "SSH"]);
+    expect(quellen && itemActive(quellen, "/snmp")).toBe(true);
+    expect(quellen && itemActive(quellen, "/scan")).toBe(true);
+    expect(quellen && itemActive(quellen, "/discovery/neu")).toBe(true);
+    expect(quellen && itemActive(quellen, "/discovery/freigabe")).toBe(false);
+    expect(SECTIONS.find((s) => s.label === "Verwaltung")?.items[0]?.label).toBe("System");
+  });
+});
+
+describe("Topologie-Anordnung", () => {
+  it("stellt Gäste untereinander unter den Host und Geräte unter ihren Switch", () => {
+    const nodes = [
+      { id: "fw", kind: "asset" as const, asset_type: "firewall", label: "opnsense" },
+      { id: "sw", kind: "asset" as const, asset_type: "switch", label: "sw-core" },
+      { id: "pve", kind: "asset" as const, asset_type: "pve_node", label: "pve1" },
+      { id: "nas", kind: "asset" as const, asset_type: "nas", label: "nas" },
+      { id: "b", kind: "asset" as const, asset_type: "lxc", label: "b-ct" },
+      { id: "a", kind: "asset" as const, asset_type: "vm", label: "a-vm" },
+    ];
+    const edges = [
+      { source: "sw", target: "fw", kind: "lldp" },
+      { source: "sw", target: "pve", kind: "lldp" },
+      { source: "sw", target: "nas", kind: "fdb" },
+      { source: "pve", target: "b", kind: "host" },
+      { source: "pve", target: "a", kind: "host" },
+    ];
+    const pos = computeLayout(nodes, edges);
+    expect(pos.fw?.y).toBe(0);
+    expect(pos.sw?.y).toBe(LEVEL);
+    expect(pos.pve?.y).toBe(2 * LEVEL);
+    // Gäste alphabetisch untereinander, eingerückt unter dem Host
+    expect(pos.a?.x).toBe((pos.pve?.x ?? 0) + GUEST_INDENT);
+    expect(pos.b?.x).toBe(pos.a?.x);
+    expect((pos.b?.y ?? 0) > (pos.a?.y ?? 0)).toBe(true);
+    // Switch über der Mitte seiner Geräte
+    expect(pos.sw?.x).toBe(((pos.pve?.x ?? 0) + (pos.nas?.x ?? 0)) / 2);
   });
 });
 

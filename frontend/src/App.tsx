@@ -20,6 +20,7 @@ import SnmpPage from "./pages/SnmpPage";
 import { AccessPage, ServicesPage } from "./pages/AssetDocs";
 import ReportsPage from "./pages/ReportsPage";
 import ScanPage from "./pages/ScanPage";
+import SystemPage from "./pages/SystemPage";
 import SshPage from "./pages/SshPage";
 import UsersPage from "./pages/UsersPage";
 
@@ -115,6 +116,7 @@ export function AppRoutes() {
         />
         <Route path="dienste" element={<ServicesPage />} />
         <Route path="berichte" element={<ReportsPage />} />
+        <Route path="system" element={<SystemPage />} />
         <Route path="zugaenge" element={<AccessPage />} />
         <Route path="jobs" element={<JobsPage />} />
         <Route path="jobs/:id" element={<JobDetailPage />} />

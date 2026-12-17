@@ -68,7 +68,8 @@ def test_render_markdown_and_hostile_text(tmp_path: Path) -> None:
         manufacturer_model=None,
         tags=["kern"],
         network={
-            "primary_address": "192.168.10.5/24",
+            "primary_address": "192.168.10.5",
+            "subnet_mask": "255.255.255.0",
             "interface": "eth0",
             "gateway": "192.168.10.1",
             "dns_servers": ["192.168.10.1"],
@@ -264,3 +265,30 @@ async def test_scheduled_report_and_unwritable_directory(
         done = await db.get(Job, job.id)
         assert done is not None and done.status == JobStatus.FAILED
         assert "nicht nutzbar" in (done.error or "")
+
+
+async def test_delete_report_without_permission_keeps_entry(
+    admin: AsyncClient, app: FastAPI, report_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fehler bis 1.0.0: Die API durfte Berichte nicht löschen („Unbekannter Fehler“)."""
+    directory = report_settings.reports.directory
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "nexora-gesamt-test.pdf").write_bytes(b"%PDF-1.4")
+    async with app.state.session_factory() as db:
+        report = Report(scope="all", title="Test", filename="nexora-gesamt-test.pdf", size_bytes=8)
+        db.add(report)
+        await db.commit()
+        report_id = report.id
+
+    def denied(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "unlink", denied)
+    response = await admin.delete(f"{API}/reports/{report_id}", headers=csrf(admin))
+    assert response.status_code == 503
+    assert "Schreibrecht" in response.json()["detail"]
+    monkeypatch.undo()
+    async with app.state.session_factory() as db:
+        assert await db.get(Report, report_id) is not None
+    response = await admin.delete(f"{API}/reports/{report_id}", headers=csrf(admin))
+    assert response.status_code == 204

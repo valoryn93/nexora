@@ -1,3 +1,4 @@
+import SourceTabs from "../components/SourceTabs";
 /** Netzwerkscan (TCP-Verbindungsaufbau) für private Netze. */
 import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
@@ -35,7 +36,8 @@ export default function ScanPage() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">Netzwerkscan</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Quellen</h1>
+      <SourceTabs />
       <Card title="So funktioniert der Scan">
         <p className="text-sm">
           Nexora versucht je Adresse eine TCP-Verbindung zu typischen Ports aufzubauen. Antwortet ein Port – auch mit
@@ -49,7 +51,7 @@ export default function ScanPage() {
       ) : (
         <Card title="Scan starten">
           {error && <div className="mb-3"><Alert>{error}</Alert></div>}
-          <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+          <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2 items-end">
             <Select label="Netz aus dem Bestand" value="" onChange={(e) => setCidr(e.target.value)}>
               <option value="">– übernehmen –</option>
               {networks.data?.map((n) => <option key={n.id} value={n.cidr}>{n.name} ({n.cidr})</option>)}

@@ -74,7 +74,7 @@ export default function ClientsPage() {
     <>
       <h1 className="text-2xl font-semibold tracking-tight">Netzwerk-Clients</h1>
       <p className="text-sm text-slate-600 dark:text-slate-400">
-        Geräte aus DHCP-Leases und ARP-Tabelle der OPNsense. Einträge, die 30 Tage nicht gesehen wurden, entfallen.
+        Geräte aus DHCP-Leases und ARP-Tabelle der OPNsense sowie aus dem Netzwerkscan. Einträge, die 30 Tage nicht gesehen wurden, entfallen.
       </p>
       <form
         className="flex flex-wrap items-end gap-2"

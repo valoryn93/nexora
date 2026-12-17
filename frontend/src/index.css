@@ -7,3 +7,14 @@
 .__________cytoscape_container {
   position: relative;
 }
+
+/* Topologie: dezentes Punktraster wie in Netzwerk-Controllern */
+.topology-canvas {
+  background-color: #f8fafc;
+  background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.dark .topology-canvas {
+  background-color: #020617;
+  background-image: radial-gradient(#1e293b 1px, transparent 1px);
+}

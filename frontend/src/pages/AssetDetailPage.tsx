@@ -161,12 +161,12 @@ function InterfaceBlock({ detail, iface, admin, refresh }: { detail: AssetDetail
             {a.is_primary && <Badge tone="info">primär</Badge>}
             {a.conflicts.length > 0 && <Badge tone="warn">auch bei {a.conflicts.join(", ")}</Badge>}
             {admin && !a.is_primary && (
-              <Button variant="ghost" className="min-h-8 px-2" onClick={() => run(async () => { await api.post(`/addresses/${a.id}/primary`); await refresh(); })}>
+              <Button variant="ghost" size="sm" onClick={() => run(async () => { await api.post(`/addresses/${a.id}/primary`); await refresh(); })}>
                 Als primär
               </Button>
             )}
             {admin && (
-              <Button variant="ghost" className="min-h-8 px-2" aria-label={`Adresse ${a.address} entfernen`} onClick={() => run(async () => { await api.delete(`/addresses/${a.id}`); await refresh(); })}>
+              <Button variant="ghost" size="sm" aria-label={`Adresse ${a.address} entfernen`} onClick={() => run(async () => { await api.delete(`/addresses/${a.id}`); await refresh(); })}>
                 Entfernen
               </Button>
             )}
@@ -212,7 +212,7 @@ function NetworkTab({ detail, admin, refresh }: { detail: AssetDetail; admin: bo
         {detail.interfaces.length === 0 && <li className="py-3 text-sm text-slate-600">Keine Schnittstellen erfasst.</li>}
       </ul>
       {admin && (
-        <form onSubmit={create} className="mt-6 grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-3 dark:border-slate-800" aria-label="Schnittstelle anlegen">
+        <form onSubmit={create} className="mt-6 grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-3 dark:border-slate-800 items-end" aria-label="Schnittstelle anlegen">
           <Field label="Name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <Field label="MAC" value={form.mac} onChange={(e) => setForm({ ...form, mac: e.target.value })} />
           <Field label="Bridge" value={form.bridge} onChange={(e) => setForm({ ...form, bridge: e.target.value })} />
@@ -261,7 +261,7 @@ function FactsTab({ detail, admin, refresh }: { detail: AssetDetail; admin: bool
               <span className="break-all">{formatValue(f.value)}</span>
               <Badge>{f.source === "manual" ? "manuell" : "Discovery"}</Badge>
               {admin && (
-                <Button variant="ghost" className="min-h-8 px-2" aria-label={`Eigenschaft ${f.key} löschen`} onClick={() => run(async () => { await api.delete(`/assets/${detail.asset.id}/facts/${encodeURIComponent(f.key)}`); await refresh(); })}>
+                <Button variant="ghost" size="sm" aria-label={`Eigenschaft ${f.key} löschen`} onClick={() => run(async () => { await api.delete(`/assets/${detail.asset.id}/facts/${encodeURIComponent(f.key)}`); await refresh(); })}>
                   Löschen
                 </Button>
               )}
@@ -349,10 +349,10 @@ export default function AssetDetailPage() {
         </div>
         {admin && (
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => report.start({ scope: "asset", asset_id: a.id })}>
+            <Button variant="secondary" disabled={report.running} onClick={() => report.start({ scope: "asset", asset_id: a.id })}>
               PDF-Bericht
             </Button>
-            <Link to={`/assets/${a.id}/bearbeiten`} className="rounded-lg border border-slate-300 px-4 py-2 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">
+            <Link to={`/assets/${a.id}/bearbeiten`} className="inline-flex h-10 items-center rounded-lg border border-slate-300 px-4 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">
               Bearbeiten
             </Link>
             <Button
@@ -373,6 +373,12 @@ export default function AssetDetailPage() {
       </div>
       {error && <Alert>{error}</Alert>}
       {report.error && <Alert>{report.error}</Alert>}
+      {report.message && (
+        <Alert kind={report.failed ? "error" : report.running ? "info" : "success"}>
+          {report.message}{" "}
+          {!report.running && !report.failed && <Link to="/berichte" className="underline">Zu den Berichten</Link>}
+        </Alert>
+      )}
       <div role="tablist" aria-label="Bereiche" className="-mx-1 flex gap-1 overflow-x-auto">
         {TABS.map(([key, label]) => (
           <button

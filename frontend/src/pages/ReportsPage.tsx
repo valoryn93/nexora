@@ -1,9 +1,10 @@
 /** PDF-Berichte: Gesamtbericht erstellen, herunterladen, löschen. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import { api, errorMessage } from "../api/client";
 import { formatBytes } from "../api/discovery";
+import type { Job } from "../api/inventory";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, formatDateTime } from "../components/ui";
 
@@ -19,20 +20,43 @@ export type ReportEntry = {
 
 export const downloadUrl = (id: string) => `/api/v1/reports/${id}/download`;
 
-/** Startet einen Bericht und öffnet den Job. */
+/** Startet einen Bericht; die Seite bleibt, der Fortschritt wird abgefragt. */
 export function useStartReport() {
-  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const job = useQuery({
+    queryKey: ["jobs", jobId],
+    queryFn: async () => (await api.get<{ job: Job }>(`/jobs/${jobId}`)).job,
+    enabled: jobId !== null,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === undefined || status === "queued" || status === "running" ? 1500 : false;
+    },
+  });
+  const status = job.data?.status;
+  useEffect(() => {
+    if (status === "succeeded") void queryClient.invalidateQueries({ queryKey: ["reports"] });
+  }, [status, queryClient]);
+
   const start = async (body: { scope: "all" } | { scope: "asset"; asset_id: string }) => {
     setError(null);
     try {
       const { job_id } = await api.post<{ job_id: string }>("/reports", body);
-      navigate(`/jobs/${job_id}`);
+      setJobId(job_id);
     } catch (err) {
       setError(errorMessage(err));
     }
   };
-  return { start, error };
+  const running = jobId !== null && (status === undefined || status === "queued" || status === "running");
+  const message = !jobId
+    ? null
+    : running
+      ? `Bericht wird erstellt … ${job.data?.progress ?? 0} %`
+      : status === "succeeded"
+        ? "Bericht fertig – er steht unter Verwaltung › Berichte zum Herunterladen bereit."
+        : `Bericht fehlgeschlagen: ${job.data?.error ?? "unbekannter Fehler"}`;
+  return { start, error, running, message, failed: status !== undefined && !["queued", "running", "succeeded"].includes(status), jobId };
 }
 
 export default function ReportsPage() {
@@ -40,7 +64,7 @@ export default function ReportsPage() {
   const admin = me?.role === "admin";
   const queryClient = useQueryClient();
   const reports = useQuery({ queryKey: ["reports"], queryFn: () => api.get<ReportEntry[]>("/reports") });
-  const { start, error: startError } = useStartReport();
+  const report = useStartReport();
   const [error, setError] = useState<string | null>(null);
 
   return (
@@ -48,14 +72,25 @@ export default function ReportsPage() {
       <h1 className="text-2xl font-semibold tracking-tight">Berichte</h1>
       <Card
         title="PDF-Berichte"
-        actions={admin ? <Button onClick={() => start({ scope: "all" })}>Gesamtbericht erstellen</Button> : undefined}
+        actions={
+          admin ? (
+            <Button onClick={() => report.start({ scope: "all" })} disabled={report.running}>
+              {report.running ? "Wird erstellt …" : "Gesamtbericht erstellen"}
+            </Button>
+          ) : undefined
+        }
       >
         <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">
           Der Gesamtbericht enthält alle Assets, Netze, Verbindungen, Dienste, Zugangsverweise (ohne Passwörter) und die
           Dokumentation. Er wird zusätzlich wöchentlich automatisch erstellt; Berichte für einzelne Assets startest du auf
           der Seite des Assets. Ältere Berichte löscht Nexora nach der eingestellten Aufbewahrungsfrist.
         </p>
-        {(startError || error) && <div className="mb-3"><Alert>{startError ?? error}</Alert></div>}
+        {(report.error || error) && <div className="mb-3"><Alert>{report.error ?? error}</Alert></div>}
+        {report.message && (
+          <div className="mb-3">
+            <Alert kind={report.failed ? "error" : report.running ? "info" : "success"}>{report.message}</Alert>
+          </div>
+        )}
         {reports.error && <Alert>{errorMessage(reports.error)}</Alert>}
         {reports.data?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-400">Noch keine Berichte.</p>}
         <ul className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
@@ -74,14 +109,14 @@ export default function ReportsPage() {
                 <a
                   href={downloadUrl(r.id)}
                   download={r.filename}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                  className="inline-flex h-8 items-center rounded-lg border border-slate-300 px-3 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
                 >
                   Herunterladen
                 </a>
                 {admin && (
                   <Button
                     variant="ghost"
-                    className="min-h-8 px-2"
+                    size="sm"
                     onClick={async () => {
                       if (!window.confirm(`Bericht ${r.filename} löschen?`)) return;
                       setError(null);

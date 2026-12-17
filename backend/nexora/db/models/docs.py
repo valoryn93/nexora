@@ -77,7 +77,8 @@ class Service(Base):
 
 
 class AccessRef(Base):
-    """Verweis darauf, wo ein Zugang zu finden ist – bewusst ohne Passwortfeld."""
+    """Zugang zu einem Asset: Benutzer, Adresse, Ablageort und optional ein verschlüsseltes
+    Passwort, das nur Benutzer mit dem Recht „Passwörter abrufen“ kopieren können."""
 
     __tablename__ = "access_ref"
     __table_args__ = (Index("ix_access_ref_asset_id", "asset_id"),)
@@ -93,6 +94,10 @@ class AccessRef(Base):
     url: Mapped[str | None] = mapped_column(String(500))
     storage_location: Mapped[str | None] = mapped_column(String(200))
     notes: Mapped[str | None] = mapped_column(Text)
+    # Passwort verschlüsselt im Secret-Speicher (AES-256-GCM); nie in Listen oder Berichten
+    password_secret_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("secret.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now(update=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")

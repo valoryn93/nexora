@@ -1,6 +1,6 @@
 # Sicherheitsprüfung Nexora 1.0.0 (Phasen 7–10 und Gesamtbetrachtung)
 
-Stand: 16.12.2026. Grundlage: OWASP ASVS 4.0.3 (Stufe 2, soweit für eine selbst
+Stand: 16.12.2026, Nachtrag 17.12.2026 (Passwörter in Zugängen, Berichtsrechte). Grundlage: OWASP ASVS 4.0.3 (Stufe 2, soweit für eine selbst
 gehostete Single-Tenant-Anwendung zutreffend) und OWASP Top 10 2021. Die Einzelprüfungen
 der Phasen 2 bis 6 stehen in `sicherheitspruefung-0.2.0.md` bis `-0.6.0.md` und gelten
 weiter; hier sind die neuen Angriffsflächen und die Gesamtbewertung dokumentiert.
@@ -72,19 +72,29 @@ Neue Angriffsflächen seit 0.6.1:
    - **Restrisiko:** Bei HTTP kann das Token im Netz mitgelesen werden. Empfehlung: HTTPS
      in Home Assistant aktivieren.
 
-6. **Passwörter in Freitext** (ASVS V8.3): Schweregrad mittel, Status gemindert.
-   - Zugangsreferenzen haben kein Passwortfeld. Notizen, Benutzer und Ablageort mit
-     Mustern wie `Passwort:`, `Kennwort =`, `PIN:` werden abgelehnt (Tests).
-   - Adressen mit Zugangsdaten (`https://user:pw@host`) werden abgelehnt.
-   - **Restrisiko:** Freitext kann nicht jede Form eines Passworts erkennen; die
-     Oberfläche weist ausdrücklich darauf hin.
+6. **Passwörter in Zugängen** (ASVS V8.3, V6.2): Schweregrad hoch, Status umgesetzt
+   (Nachtrag 17.12.2026, auf Wunsch des Betreibers).
+   - Passwörter werden mit AES-256-GCM und Zweckbindung (AAD `access_ref.password`) im
+     Secret-Speicher abgelegt; die Datenbank enthält nur den Geheimtext (Test).
+   - Listen, Detailansichten, Berichte und Logs zeigen nur „Passwort hinterlegt“.
+   - Abruf ausschließlich per `POST /access-refs/{id}/reveal` (CSRF-geschützt) und nur für
+     Benutzer mit dem Recht „Passwörter abrufen“, das ein Admin je Benutzer vergibt
+     (Standard: aus, auch für Admins). Antwort mit `Cache-Control: no-store`.
+   - Jeder Abruf erzeugt den Audit-Eintrag `access_ref.password_revealed` ohne den Wert (Test).
+   - Ändern ersetzt das Geheimnis, Entfernen und Löschen des Zugangs löschen es (Tests).
+   - Passwort-Muster in Notizen und anderen Klartextfeldern werden weiterhin abgelehnt.
+   - **Restrisiko:** Inhalte der Zwischenablage liegen außerhalb von Nexora; eine offene
+     Sitzung mit diesem Recht erlaubt das Kopieren (Sitzungen laufen nach 30 Minuten
+     Inaktivität ab). Sicherungsarchive enthalten die Geheimtexte; ohne den getrennt
+     verwahrten Master-Schlüssel sind sie nicht lesbar.
 
 7. **Berichtsdateien und Download** (ASVS V12.3, V12.5): Schweregrad mittel, Status umgesetzt.
    - Dateinamen erzeugt der Server; die Datenbank erlaubt nur `[A-Za-z0-9._-]+.pdf`.
    - Beim Ausliefern wird der Pfad aufgelöst und muss direkt im Berichtsverzeichnis liegen
      (Test mit `../`, versteckten Dateien und Unterordnern).
    - Antwort mit `Content-Disposition: attachment`, `nosniff`, `Cache-Control: no-store`.
-   - Dateien 0640 (Worker schreibt, Gruppe der API liest); Verzeichnis 2750;
+   - Dateien 0640 (Worker schreibt, Gruppe der API liest); Verzeichnis 2770, damit die API
+     Berichte löschen kann (Fehler bis 17.12.2026: 2750 → Löschen schlug fehl);
      `/var/lib/nexora` 0711 (kein Auflisten). Der Worker darf nur dort schreiben
      (`ReadWritePaths`).
    - Berichte enthalten keine Passwörter oder Tokens, aber Aufbau und Adressen des

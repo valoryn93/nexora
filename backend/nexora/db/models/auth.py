@@ -76,6 +76,10 @@ class User(Base):
         UUID(as_uuid=True), ForeignKey("secret.id", ondelete="SET NULL")
     )
     totp_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    # Darf hinterlegte Passwörter aus den Zugängen abrufen (je Benutzer festgelegt)
+    can_reveal_secrets: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
     failed_logins: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

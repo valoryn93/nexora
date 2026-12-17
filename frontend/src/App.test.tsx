@@ -37,7 +37,7 @@ describe("Anmeldung", () => {
     await user.type(screen.getByLabelText("Passwort"), "Geheimes-Passwort-1");
     await user.click(screen.getByRole("button", { name: "Anmelden" }));
 
-    expect(await screen.findByText("Betriebsbereit")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Übersicht" })).toBeInTheDocument();
     // Read-only sieht keine Verwaltungsbereiche.
     await user.click(screen.getByRole("link", { name: "Verwaltung" }));
     expect(await screen.findByRole("link", { name: "Jobs" })).toBeInTheDocument();
@@ -140,7 +140,7 @@ describe("Pflicht-Passwortwechsel", () => {
     await user.clear(screen.getByLabelText("Neues Passwort wiederholen"));
     await user.type(screen.getByLabelText("Neues Passwort wiederholen"), "Neues-Langes-Passwort-1");
     await user.click(screen.getByRole("button", { name: "Passwort ändern" }));
-    expect(await screen.findByText("Betriebsbereit")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Übersicht" })).toBeInTheDocument();
   });
 });
 
@@ -173,6 +173,7 @@ describe("Verwaltung", () => {
       username: "bert",
       display_name: "Bert",
       role: "readonly",
+      can_reveal_secrets: false,
     });
   });
 

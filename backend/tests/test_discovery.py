@@ -321,6 +321,14 @@ async def test_full_discovery_flow(
     facts = _facts(vm_detail)
     assert facts["os.type"] == "Debian 13"
     assert facts["pve.status"] == "running" and facts["cpu.cores"] == 2
+    # Ohne eigenes Gateway/DNS übernimmt der Gast die Werte des Proxmox-Hosts
+    network = vm_detail["network"]
+    assert network["primary_address"] == "192.168.10.50"
+    assert network["subnet_mask"] == "255.255.255.0"
+    assert (network["gateway"], network["gateway_source"]) == ("192.168.10.1", "host")
+    assert (network["dns_servers"], network["dns_source"]) == (["192.168.10.1", "9.9.9.9"], "host")
+    node_facts = _facts(await _asset(admin, node_id))
+    assert node_facts["pve.gateway"] == "192.168.10.1"
 
     ct_detail = await _asset(admin, manual_id)
     assert ct_detail["asset"]["name"] == "PBS-Container"  # von Hand gesetzt: bleibt

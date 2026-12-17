@@ -278,8 +278,8 @@ def facts(items: list[tuple[str, str]]) -> None:
 # ====================================================================== Inhalt
 # Testergebnisse dieses Standes (Läufe vom Erstellungstag, siehe Abschnitt 15)
 RESULTS = {
-    "backend": "435 Tests bestanden, Abdeckung 92 %",
-    "frontend": "70 Tests bestanden",
+    "backend": "440 Tests bestanden, Abdeckung 92 %",
+    "frontend": "76 Tests bestanden",
     "install": "18 Tests bestanden",
     "backup": "24 Tests bestanden",
     "update": "13 Tests bestanden",
@@ -310,7 +310,7 @@ def build() -> None:
     facts([
         ("Quellen", "6"),
         ("Asset-Typen", "15"),
-        ("automatisierte Tests", "560"),
+        ("automatisierte Tests", "571"),
         ("Testabdeckung Backend", "92 %"),
     ])
     h2("Leitlinien")
@@ -318,8 +318,8 @@ def build() -> None:
         "Nur lesender Zugriff auf alle Quellen; Nexora ändert an den Zielsystemen nichts.",
         "Neue Funde werden erst nach Freigabe übernommen (optional automatisch je Quelle).",
         "Von Hand gepflegte Werte haben Vorrang und werden von der Discovery nicht überschrieben.",
-        "Keine Passwörter von Zielsystemen in Nexora; nur verschlüsselte API-Tokens und "
-        "Schlüssel, die Nexora selbst zum Lesen braucht.",
+        "Discovery arbeitet ohne Passwörter der Zielsysteme; Nexora speichert nur verschlüsselte "
+        "API-Tokens, Schlüssel und – auf Wunsch – verschlüsselte Passwörter in den Zugängen.",
         "Einfacher Betrieb: ein Debian-13-LXC, systemd, PostgreSQL, Caddy.",
     ])
 
@@ -338,7 +338,9 @@ def build() -> None:
         ["Netzwerkscan", "TCP-Scan privater Netze bis /22, Treffer als Netzwerk-Clients"],
         ["Netzwerk-Clients", "Unbekannte Geräte aus DHCP, ARP und Scan; Übernahme als Asset"],
         ["Topologie", "Interaktive Karte aus Host/Gast, LLDP, MAC-Tabelle, Netzen, manuellen Kanten"],
-        ["Dokumentation", "Markdown je Asset, Dienstverzeichnis, Zugangsreferenzen ohne Passwörter"],
+        ["Dokumentation", "Markdown je Asset, Dienstverzeichnis, Zugänge mit verschlüsseltem Passwort "
+                          "(Kopieren in die Zwischenablage nur mit Recht je Benutzer)"],
+        ["Übersicht", "Kennzahlen, Hinweise, Diagramme „Assets nach Typ“ und „Betriebssysteme“"],
         ["Hinweise", "PBS auf dem gesicherten Host, Sicherungen, Dienste, Sicherheitsupdates"],
         ["Berichte", "PDF-Gesamtbericht (auch wöchentlich) und Bericht je Asset, Aufbewahrung"],
         ["Verwaltung", "Benutzer (Admin, Read-only), TOTP, Sitzungen, Audit-Log, Jobs"],
@@ -431,7 +433,7 @@ docs/           Sicherheitsprüfungen, diese Dokumentation (build_docs.py)
     # 8 ---------------------------------------------------------------
     h1("8 Datenbankmodell und Datenstrukturen")
     p("PostgreSQL-Schema in `public`, verwaltet durch Alembic (aktuelle Revision "
-      "`0010_reports`). Die folgende Übersicht ist aus den SQLAlchemy-Modellen erzeugt.")
+      "`0011_access_passwords`). Die folgende Übersicht ist aus den SQLAlchemy-Modellen erzeugt.")
     rows = [["Tabelle", "Spalten (Auswahl: Schlüssel und Pflichtfelder fett)"]]
     for name, tbl in sorted(Base.metadata.tables.items()):
         cols = []
@@ -561,29 +563,35 @@ sudo ./update.sh
     h1("12 Bedienungsanleitung")
     table([
         ["Menü", "Inhalt"],
-        ["Übersicht", "Kennzahlen, Hinweise (kritisch/Warnung), offene Freigaben, unbekannte Geräte"],
-        ["Inventar › Assets", "Liste mit Filtern; Detail mit Reitern Übersicht, Dokumentation, "
-                              "Dienste & Zugänge, System, Schnittstellen, Eigenschaften, Historie; "
-                              "Knopf „PDF-Bericht“"],
+        ["Übersicht", "Kennzahlen, Hinweise (kritisch/Warnung), offene Freigaben, unbekannte Geräte, "
+                      "Diagramme „Assets nach Typ“ und „Betriebssysteme“"],
+        ["Inventar › Assets", "Liste mit Filtern; Detail mit Reitern Übersicht (Netzwerk: Adresse, "
+                              "Subnetzmaske, Gateway, DNS), Dokumentation, Dienste & Zugänge, System, "
+                              "Schnittstellen, Eigenschaften, Historie; Knopf „PDF-Bericht“"],
         ["Inventar › Netze", "Netze/VLANs mit Adressbelegung"],
-        ["Inventar › Topologie", "Karte (Klick öffnet Asset), Filter nach Verbindungsart, VLAN, Typ; "
+        ["Inventar › Topologie", "Karte im Stil eines Netzwerk-Controllers: Firewall/Router oben, "
+                                 "Switches darunter, Geräte unter ihrem Switch, Gäste untereinander "
+                                 "unter dem Host; Ports und Bridge/VLAN unter dem Gerätenamen; Filter; "
                                  "Listenansicht; manuelle Verbindungen"],
-        ["Inventar › Dienste / Zugänge", "Gesamtlisten über alle Assets"],
-        ["Discovery › Quellen / Freigabe", "Quellen verwalten und abfragen; Funde übernehmen, zuordnen, ignorieren"],
+        ["Inventar › Dienste / Zugänge", "Gesamtlisten über alle Assets; Passwort kopieren"],
+        ["Discovery › Quellen", "Reiter API-Quellen (Proxmox, PBS, OPNsense, Home Assistant), SNMP "
+                                "und Netzwerkscan"],
+        ["Discovery › Freigabe", "Funde mit Container-/VM-ID übernehmen, zuordnen, ignorieren"],
         ["Discovery › Clients", "Geräte aus DHCP, ARP und Scan; als Asset übernehmen"],
-        ["Discovery › Scan", "Netzbereich und Ports wählen, Scan starten (Fortschritt unter Jobs)"],
-        ["Discovery › SSH / SNMP", "Zugänge je Asset, Profile, Zeitpläne"],
-        ["Verwaltung › Berichte", "PDF erstellen, herunterladen, löschen"],
-        ["Verwaltung › Jobs", "laufende und abgeschlossene Jobs mit Protokoll, Zeitpläne"],
-        ["Verwaltung › Benutzer / Audit-Log", "nur Admins"],
-        ["Mein Konto (Kopfzeile)", "Passwort, Zwei-Faktor, Sitzungen"],
+        ["Discovery › SSH", "SSH-Zugang je Asset, Hostkeys, Zeitplan"],
+        ["Verwaltung › System", "Systemstatus (API, Datenbank, Worker), Programmversion, Job-Engine "
+                                "mit Zeitplänen"],
+        ["Verwaltung › Berichte", "PDF erstellen (die Seite zeigt den Fortschritt), herunterladen, löschen"],
+        ["Verwaltung › Jobs", "laufende und abgeschlossene Jobs mit Protokoll"],
+        ["Verwaltung › Benutzer / Audit-Log", "nur Admins; Recht „Passwörter abrufen“ je Benutzer"],
+        ["Mein Konto (Kopfzeile)", "Passwort, Zwei-Faktor (QR-Code), Sitzungen"],
     ], [45, 125])
     h2("Typische Abläufe")
     bullets([
         "**Erstinventur**: Proxmox-Quelle anlegen → Freigabe › alle übernehmen → PBS und OPNsense "
         "ergänzen → SSH für Hosts einschalten → SNMP für Switches → Scan für den Rest.",
         "**Gerät dokumentieren**: Asset öffnen → Dokumentation bearbeiten (Markdown) → Dienste "
-        "und Zugänge (Ablageort im Passwortmanager) eintragen.",
+        "und Zugänge (optional mit verschlüsseltem Passwort) eintragen.",
         "**Abnahme/Übergabe**: Verwaltung › Berichte › Gesamtbericht erstellen und herunterladen.",
     ])
 
@@ -593,9 +601,12 @@ sudo ./update.sh
         ["Rolle", "Rechte"],
         ["Admin", "alles: Assets und Netze ändern, Quellen, SSH, SNMP, Scans, Berichte erstellen/"
                   "löschen, Dokumentation, Benutzer, Audit-Log"],
-        ["Read-only", "alles lesen inkl. Dokumentation, Zugangsverweise und Berichte (Download); "
-                      "keine Änderungen, keine Scans, kein Audit-Log, keine Benutzerverwaltung"],
-    ], [30, 140])
+        ["Read-only", "alles lesen inkl. Dokumentation, Zugänge (ohne Passwort) und Berichte "
+                      "(Download); keine Änderungen, keine Scans, kein Audit-Log, keine Benutzerverwaltung"],
+        ["Recht „Passwörter abrufen“", "je Benutzer zuschaltbar (unabhängig von der Rolle): hinterlegte "
+                                       "Passwörter der Zugänge in die Zwischenablage kopieren; jeder "
+                                       "Abruf steht im Audit-Log. Standard: aus"],
+    ], [42, 128])
     bullets([
         "Lokale Benutzer mit Argon2id-Passwörtern; Startpasswort muss bei der ersten Anmeldung "
         "geändert werden.",
@@ -614,8 +625,10 @@ sudo ./update.sh
         "Sitzungen: `__Host-`-Cookies, Secure, SameSite=Strict, Sitzungscookie HttpOnly; "
         "CSRF-Token im Header; If-Match gegen verlorene Änderungen.",
         "Rechte: serverseitig je Endpunkt (Admin/Read-only); Tests decken alle Endpunkte ab.",
-        "Geheimnisse: AES-256-GCM mit AAD, Master-Schlüssel getrennt, nie in API-Antworten, "
-        "Logs oder Audit-Log; nicht in Sicherungsarchiven.",
+        "Geheimnisse: AES-256-GCM mit AAD, Master-Schlüssel getrennt, nie in Listen, Logs, "
+        "Audit-Log oder Berichten; Sicherungen enthalten sie nur verschlüsselt (ohne Schlüssel).",
+        "Passwörter der Zugänge: Abruf nur per POST mit CSRF-Token, nur mit dem Recht des "
+        "Benutzers, Antwort mit `Cache-Control: no-store`, jeder Abruf im Audit-Log.",
         "Quellen: Fingerabdruck wird vor dem Senden des Tokens geprüft; Adressprüfung gegen "
         "Loopback, Link-Local, Multicast; Größen- und Zeitlimits.",
         "Ausgaben: Markdown ohne HTML/Bilder, Links nur http(s); PDF-Texte maskiert.",
@@ -631,7 +644,10 @@ sudo ./update.sh
     bullets([
         "SNMP v2c und Home Assistant über HTTP übertragen Zugangsdaten im Klartext – v3 bzw. HTTPS nutzen.",
         "Ein Netzwerkscan kann von IDS/IPS als Angriff gewertet werden.",
-        "Freitextfelder können nicht jedes Passwort erkennen.",
+        "Freitextfelder können nicht jedes Passwort erkennen; Passwörter gehören in das "
+        "verschlüsselte Passwortfeld.",
+        "Wer das Recht „Passwörter abrufen“ hat und eine offene Sitzung hinterlässt, ermöglicht "
+        "Dritten das Kopieren; Sitzungen laufen nach 30 Minuten Inaktivität ab.",
         "Berichte und Sicherungen enthalten Aufbau und Adressen des Netzes und sind vertraulich zu behandeln.",
         "Ein externer Penetrationstest wurde nicht durchgeführt.",
     ])
@@ -700,7 +716,8 @@ sudo ./update.sh
         "Home Assistant als ein Asset; einzelne HA-Geräte sind Details, keine eigenen Assets.",
         "SSH-Discovery nur für Debian-basierte Systeme.",
         "PDF-Berichte lokal mit Download; keine Ablage auf SMB/NFS (bewusste Entscheidung für 1.0).",
-        "Zugangsreferenzen speichern bewusst keine Passwörter.",
+        "Passwörter der Zugänge werden nur in die Zwischenablage kopiert, nicht angezeigt; die "
+        "Zwischenablage leert Nexora nicht selbst.",
         "Topologie-Karte bei sehr großen Netzen (> 1 000 Knoten) unübersichtlich; Filter nutzen.",
         "Oberflächentexte teils noch in der Sie-Form.",
         "Patch-Management (Updates einspielen, Neustarts) folgt in Version 2.x.",
@@ -734,8 +751,30 @@ def title_page(canvas: Any, document: Any) -> None:
     for i, (x, y) in enumerate(nodes):
         canvas.setFillColor(ACCENT if i % 3 else colors.HexColor("#22d3ee"))
         canvas.circle(x * width, y * height, 4.5 if i % 3 else 6, stroke=0, fill=1)
-    # Titel
+    # Titel mit Logo (ein „N“ aus vier verbundenen Knoten, wie in der Oberfläche)
     left = 22 * mm
+    size = 16 * mm
+    lx, ly = left, height * 0.42 + 104 * mm
+    canvas.setFillColor(ACCENT)
+    canvas.roundRect(lx, ly, size, size, 4 * mm, stroke=0, fill=1)
+    u = size / 32
+
+    def pt(x: float, y: float) -> tuple[float, float]:
+        return lx + x * u, ly + (32 - y) * u
+
+    canvas.setStrokeColor(colors.white)
+    canvas.setLineWidth(2.4 * u)
+    canvas.setLineCap(1)
+    canvas.setLineJoin(1)
+    path = canvas.beginPath()
+    path.moveTo(*pt(10, 22))
+    for x, y in ((10, 10), (22, 22), (22, 10)):
+        path.lineTo(*pt(x, y))
+    canvas.drawPath(path, stroke=1, fill=0)
+    for (x, y), color in (((10, 22), "#67e8f9"), ((10, 10), "#ffffff"), ((22, 22), "#ffffff"),
+                          ((22, 10), "#67e8f9")):
+        canvas.setFillColor(colors.HexColor(color))
+        canvas.circle(*pt(x, y), 2.7 * u, stroke=0, fill=1)
     canvas.setFillColor(colors.HexColor("#67e8f9"))
     canvas.setFont(BOLD, 10)
     canvas.drawString(left, height * 0.42 + 92 * mm, "TECHNISCHE DOKUMENTATION")

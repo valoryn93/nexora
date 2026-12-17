@@ -71,6 +71,7 @@ async def create_user(
     role: Role,
     actor: User | None,
     client: ClientInfo | None,
+    can_reveal_secrets: bool = False,
 ) -> tuple[User, str]:
     name = normalize_username(username)
     if not USERNAME_PATTERN.fullmatch(name):
@@ -86,6 +87,7 @@ async def create_user(
         role=role,
         password_hash=passwords.hash_password(temp_password),
         must_change_password=True,
+        can_reveal_secrets=can_reveal_secrets,
     )
     db.add(user)
     try:
@@ -135,6 +137,12 @@ async def update_user(
             await auth.revoke_user_sessions(db, user.id)
         changed["is_active"] = {"old": user.is_active, "new": changes["is_active"]}
         user.is_active = changes["is_active"]
+    if "can_reveal_secrets" in changes and changes["can_reveal_secrets"] != user.can_reveal_secrets:
+        changed["can_reveal_secrets"] = {
+            "old": user.can_reveal_secrets,
+            "new": changes["can_reveal_secrets"],
+        }
+        user.can_reveal_secrets = changes["can_reveal_secrets"]
     if not changed:
         return user
     user.version += 1

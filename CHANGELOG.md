@@ -2,7 +2,25 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
-Version 1.0.0 – 16.12.2026
+Version 1.0.0 – 17.12.2026
+- Added: Zugänge mit verschlüsseltem Passwort (AES-256-GCM); Kopieren in die Zwischenablage über das Asset oder die Zugangsliste, nur mit dem je Benutzer vergebenen Recht „Passwörter abrufen“; jeder Abruf im Audit-Log.
+- Added: Diagramme „Betriebssysteme“ und „Assets nach Typ“ auf der Übersicht.
+- Added: Seite Verwaltung › System mit Systemstatus, Programmversion und Job-Engine (vorher auf der Übersicht).
+- Added: Logo und Favicon; Programmversion in der Fußzeile.
+- Added: Gateway und DNS-Server des Proxmox-Hosts werden erfasst; Gäste ohne eigene Werte übernehmen sie (Gateway nur im eigenen Subnetz).
+- Changed: Topologie im Stil eines Netzwerk-Controllers: Ebenen Firewall/Router – Switches – Geräte, Gäste untereinander unter dem Host, Symbole je Gerätetyp, Ports und Bridge/VLAN unter dem Gerätenamen statt auf den Linien.
+- Changed: SNMP und Netzwerkscan als Reiter unter Discovery › Quellen.
+- Changed: Freigabeliste zeigt Container-/VM-ID statt des internen Schlüssels.
+- Changed: Asset-Übersicht zeigt die primäre Adresse ohne Präfix und die Subnetzmaske.
+- Changed: Einheitliche Höhe aller Eingabefelder, Auswahllisten und Knöpfe; Hinweise stehen über dem Feld, damit Zeilen bündig abschließen.
+- Changed: Nach „Gesamtbericht erstellen“ bleibt die Seite „Berichte“ geöffnet und zeigt den Fortschritt.
+- Fixed: QR-Code der Zwei-Faktor-Anmeldung wurde nicht angezeigt (SVG ohne Namensraum).
+- Fixed: Berichte ließen sich nicht löschen („Unbekannter Fehler“): Berichtsverzeichnis jetzt 2770, klare Meldung bei fehlenden Rechten.
+- Fixed: Gateway und DNS-Server blieben bei Gästen ohne eigene Konfiguration leer.
+- Fixed: „Mein Konto“ markierte fälschlich den Menüpunkt „Übersicht“.
+- Fixed: Entwicklungs-Proxy ließ die Herkunftsprüfung scheitern.
+- Security: Migration 0011 (Passwortfeld in Zugängen, Recht je Benutzer); Passwörter nie in Listen, Berichten oder Logs.
+- Security: Firmenspezifischer Eintrag aus der Liste häufiger Passwörter entfernt.
 - Added: update.sh für Aktualisierungen: Sicherung vorab, Installation, Prüfung von API, Version und Worker; bei einem Fehler automatisches Rollback auf die vorherige Version samt Datenbankstand.
 - Added: Vollständige Dokumentation als PDF (docs/Nexora-Dokumentation.pdf) mit Installation, Bedienung, Architektur, Sicherheitskonzept, Testergebnissen und Changelog.
 - Added: Last- und Grenzfalltests (300 Assets mit Verbindungen, 50 gleichzeitige Anfragen, Gesamtbericht) sowie Zugriffsschutz-Tests für alle neuen Endpunkte.

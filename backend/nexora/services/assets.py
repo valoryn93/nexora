@@ -6,6 +6,7 @@ import base64
 import binascii
 import ipaddress
 import json
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -157,13 +158,18 @@ async def asset_details(db: AsyncSession, asset: Asset) -> dict[str, Any]:
         ).scalars()
     )
     parent = await db.get(Asset, asset.parent_id) if asset.parent_id else None
+    parent_facts = (
+        list((await db.execute(select(AssetFact).where(AssetFact.asset_id == parent.id))).scalars())
+        if parent is not None and parent.asset_type == AssetType.PVE_NODE
+        else None
+    )
     return {
         "interfaces": interfaces,
         "addresses": addresses,
         "facts": facts,
         "children": children,
         "parent": parent,
-        "network": await network_summary(db, interfaces, addresses, facts),
+        "network": await network_summary(db, interfaces, addresses, facts, parent_facts),
     }
 
 
@@ -183,10 +189,13 @@ async def network_summary(
     interfaces: list[Interface],
     addresses: list[IpAddress],
     facts: list[AssetFact],
+    parent_facts: list[AssetFact] | None = None,
 ) -> dict[str, Any]:
-    """Primäre Adresse mit Subnetz, Gateway und DNS.
+    """Primäre Adresse (ohne Präfix) mit Subnetzmaske, Gateway und DNS.
 
-    Vorrang: vom System erfasst (SSH) → aus der Proxmox-Konfiguration → aus dem Netz.
+    Vorrang: vom System erfasst (SSH) → aus der Proxmox-Konfiguration → vom Proxmox-Host
+    (nur wenn das Gateway im Subnetz des Gastes liegt; DNS übernimmt ein LXC ohne eigenen
+    Eintrag ohnehin vom Host) → aus dem Netz.
     """
     primary = next((a for a in addresses if a.is_primary), None)
     values = {f.key: f.value for f in facts}
@@ -196,6 +205,8 @@ async def network_summary(
         "interface": None,
         "network": None,
         "subnet": None,
+        "subnet_mask": None,
+        "prefix_length": None,
         "gateway": None,
         "gateway_source": None,
         "dns_servers": [],
@@ -203,31 +214,129 @@ async def network_summary(
     }
     if primary is not None:
         iface = ipaddress.ip_interface(str(primary.address))
-        result["primary_address"] = str(iface)
+        result["primary_address"] = str(iface.ip)
         result["interface"] = next(
             (i.name for i in interfaces if i.id == primary.interface_id), None
         )
-        result["subnet"] = str(network.cidr) if network is not None else str(iface.network)
+        subnet = ipaddress.ip_network(str(network.cidr)) if network is not None else iface.network
+        result["subnet"] = str(subnet)
+        result["prefix_length"] = subnet.prefixlen
+        result["subnet_mask"] = (
+            str(subnet.netmask) if subnet.version == 4 else f"/{subnet.prefixlen}"
+        )
         if network is not None:
             result["network"] = {"id": network.id, "name": network.name, "cidr": str(network.cidr)}
-    for key, source in (("network.gateway", "system"), ("pve.gateway", "pve")):
-        found = _ip_list(values.get(key))
-        if found:
-            result["gateway"], result["gateway_source"] = found[0], source
+    host = {f.key: f.value for f in parent_facts or []}
+    subnet_of_guest = (
+        ipaddress.ip_network(result["subnet"]) if result["subnet"] is not None else None
+    )
+
+    def host_gateway() -> list[str]:
+        found = _ip_list(host.get("pve.gateway"))
+        if (
+            found
+            and subnet_of_guest is not None
+            and ipaddress.ip_address(found[0]) in subnet_of_guest
+        ):
+            return found
+        return []
+
+    for gw, source in (
+        (_ip_list(values.get("network.gateway")), "system"),
+        (_ip_list(values.get("pve.gateway")), "pve"),
+        (host_gateway(), "host"),
+        ([str(network.gateway)] if network is not None and network.gateway else [], "network"),
+    ):
+        if gw:
+            result["gateway"], result["gateway_source"] = gw[0], source
             break
-    else:
-        if network is not None and network.gateway is not None:
-            result["gateway"], result["gateway_source"] = str(network.gateway), "network"
-    for key, source in (("network.dns", "system"), ("pve.nameserver", "pve")):
-        found = _ip_list(values.get(key))
-        if found:
-            result["dns_servers"], result["dns_source"] = found, source
+    for dns, source in (
+        (_ip_list(values.get("network.dns")), "system"),
+        (_ip_list(values.get("pve.nameserver")), "pve"),
+        (_ip_list(host.get("pve.nameserver")) if parent_facts else [], "host"),
+        (
+            [str(d) for d in network.dns_servers]
+            if network is not None and network.dns_servers
+            else [],
+            "network",
+        ),
+    ):
+        if dns:
+            result["dns_servers"], result["dns_source"] = dns, source
             break
-    else:
-        if network is not None and network.dns_servers:
-            result["dns_servers"] = [str(d) for d in network.dns_servers]
-            result["dns_source"] = "network"
     return result
+
+
+_OS_TYPE_LABEL = {
+    "l26": "Linux",
+    "l24": "Linux",
+    "debian": "Debian",
+    "ubuntu": "Ubuntu",
+    "alpine": "Alpine Linux",
+    "centos": "CentOS",
+    "fedora": "Fedora",
+    "archlinux": "Arch Linux",
+    "opensuse": "openSUSE",
+    "nixos": "NixOS",
+    "solaris": "Solaris",
+    "other": "Sonstiges",
+}
+_OS_BY_ASSET_TYPE = {
+    AssetType.PVE_NODE: "Proxmox VE",
+    AssetType.PBS: "Proxmox Backup Server",
+    AssetType.HOME_ASSISTANT: "Home Assistant",
+}
+# Geräte ohne erfasstes Betriebssystem: gruppiert nach Gerätetyp statt „Unbekannt“
+_FIRMWARE_BY_ASSET_TYPE = {
+    AssetType.SWITCH: "Netzwerk-Firmware",
+    AssetType.ACCESS_POINT: "Netzwerk-Firmware",
+    AssetType.ROUTER: "Netzwerk-Firmware",
+    AssetType.PRINTER: "Drucker-Firmware",
+    AssetType.IOT: "IoT-Firmware",
+}
+_OS_KEYS = ("system.os_name", "os.type", "opnsense.version")
+
+
+def os_label(asset_type: AssetType, values: dict[str, Any]) -> str:
+    """Betriebssystem in lesbarer, gruppierbarer Form (z. B. „Debian 13“)."""
+    name = values.get("system.os_name")
+    if isinstance(name, str) and name.strip():
+        label = re.sub(r"\s*\(.*?\)", "", name).replace(" GNU/Linux", "").strip()
+        return label[:60]
+    if asset_type in _OS_BY_ASSET_TYPE:
+        return _OS_BY_ASSET_TYPE[asset_type]
+    if values.get("opnsense.version") is not None:
+        return "OPNsense"
+    os_type = values.get("os.type")
+    if isinstance(os_type, str) and os_type.strip():
+        key = os_type.strip().lower()
+        if key.startswith("win") or key in {"wxp", "w2k", "w2k3", "w2k8", "wvista"}:
+            return "Windows"
+        return _OS_TYPE_LABEL.get(key, os_type.strip()[:60])
+    return _FIRMWARE_BY_ASSET_TYPE.get(asset_type, "Unbekannt")
+
+
+async def os_counts(db: AsyncSession) -> dict[str, int]:
+    """Anzahl Assets je Betriebssystem (ohne außer Betrieb genommene)."""
+    assets = {
+        a.id: a.asset_type
+        for a in (
+            await db.execute(select(Asset).where(Asset.status != AssetStatus.RETIRED))
+        ).scalars()
+    }
+    values: dict[uuid.UUID, dict[str, Any]] = {}
+    rows = await db.execute(
+        select(AssetFact.asset_id, AssetFact.key, AssetFact.value).where(
+            AssetFact.key.in_(_OS_KEYS)
+        )
+    )
+    for asset_id, key, value in rows.all():
+        values.setdefault(asset_id, {})[key] = value
+    counts: dict[str, int] = {}
+    for asset_id, asset_type in assets.items():
+        label = os_label(asset_type, values.get(asset_id, {}))
+        counts[label] = counts.get(label, 0) + 1
+    return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
 async def counts_by_type(db: AsyncSession) -> dict[str, int]:

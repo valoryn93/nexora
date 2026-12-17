@@ -5,6 +5,10 @@ import { useId } from "react";
 
 type Variant = "primary" | "secondary" | "danger" | "ghost";
 
+/** Gemeinsames Aussehen aller Eingabefelder (gleiche Höhe, Rahmen, Fokus). */
+const CONTROL =
+  "w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-500/30 dark:border-slate-700 dark:bg-slate-900";
+
 const VARIANT: Record<Variant, string> = {
   primary:
     "bg-sky-700 text-white hover:bg-sky-800 disabled:bg-sky-700/50 dark:bg-sky-600 dark:hover:bg-sky-500",
@@ -16,14 +20,15 @@ const VARIANT: Record<Variant, string> = {
 
 export function Button({
   variant = "primary",
+  size = "md",
   className = "",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "md" | "sm" }) {
   return (
     <button
       type="button"
       {...props}
-      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:cursor-not-allowed ${VARIANT[variant]} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-lg text-sm ${size === "sm" ? "h-8 px-2" : "h-10 px-4"} font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:cursor-not-allowed ${VARIANT[variant]} ${className}`}
     />
   );
 }
@@ -36,21 +41,22 @@ export function Field({
   const id = useId();
   const hintId = `${id}-hint`;
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-40 flex-col gap-1">
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
+      {/* Hinweis über dem Feld: so schließen alle Felder einer Zeile unten bündig ab */}
+      {hint && (
+        <p id={hintId} className="-mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+          {hint}
+        </p>
+      )}
       <input
         id={id}
         aria-describedby={hint ? hintId : undefined}
         {...props}
-        className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-500/30 dark:border-slate-700 dark:bg-slate-900"
+        className={`${CONTROL} ${props.type === "checkbox" ? "" : "h-10"}`}
       />
-      {hint && (
-        <p id={hintId} className="text-xs text-slate-600 dark:text-slate-400">
-          {hint}
-        </p>
-      )}
     </div>
   );
 }
@@ -122,15 +128,11 @@ export function Select({
 }: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
   const id = useId();
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-40 flex-col gap-1">
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
-      <select
-        id={id}
-        {...props}
-        className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 py-2 text-base dark:border-slate-700 dark:bg-slate-900"
-      >
+      <select id={id} {...props} className={`${CONTROL} h-10`}>
         {children}
       </select>
     </div>
@@ -143,7 +145,7 @@ export function TextArea({
 }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string }) {
   const id = useId();
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex min-w-40 flex-col gap-1">
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
@@ -151,7 +153,7 @@ export function TextArea({
         id={id}
         rows={3}
         {...props}
-        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-base dark:border-slate-700 dark:bg-slate-900"
+        className={`${CONTROL} py-2`}
       />
     </div>
   );

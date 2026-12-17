@@ -45,7 +45,7 @@ export default function AssetsPage() {
         {me?.role === "admin" && (
           <Link
             to="/assets/neu"
-            className="rounded-lg bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800 dark:bg-sky-600"
+            className="inline-flex h-10 items-center rounded-lg bg-sky-700 px-4 text-sm font-medium text-white hover:bg-sky-800 dark:bg-sky-600"
           >
             Neues Asset
           </Link>

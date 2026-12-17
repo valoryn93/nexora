@@ -237,6 +237,8 @@ class NetworkSummaryOut(BaseModel):
     interface: str | None
     network: NetworkRef | None
     subnet: str | None
+    subnet_mask: str | None = None
+    prefix_length: int | None = None
     gateway: str | None
     # system (SSH), pve (Proxmox-Konfiguration) oder network (Netz in Nexora)
     gateway_source: str | None
@@ -526,3 +528,4 @@ class InventorySummaryOut(BaseModel):
     pending_candidates: int = 0
     failed_sources: int = 0
     unknown_clients: int = 0
+    os_counts: dict[str, int] = {}

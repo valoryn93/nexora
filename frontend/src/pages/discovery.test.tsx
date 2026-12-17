@@ -32,7 +32,7 @@ const probe = {
 const candidate = {
   id: "c1", source_id: "s1", source_name: "pve1", external_key: "pve:pve1:lxc:105", asset_type: "lxc", name: "pbs",
   status: "pending", hostname: "pbs", addresses: ["192.168.10.20/24"], macs: ["bc:24:11:00:01:05"],
-  facts: { "pve.status": "running" }, suggested_asset: { id: "a5", name: "PBS-Container", asset_type: "lxc" },
+  facts: { "pve.status": "running", "pve.vmid": 105, "pve.node": "pve1" }, suggested_asset: { id: "a5", name: "PBS-Container", asset_type: "lxc" },
   suggestion_reason: "gleiche MAC-Adresse bc:24:11:00:01:05", first_seen_at: "2026-12-16T06:00:00Z",
   last_seen_at: "2026-12-16T06:15:00Z",
 };
@@ -138,6 +138,10 @@ describe("Freigabeliste", () => {
     renderAt("/discovery/freigabe");
     const item = (await screen.findByRole("heading", { name: "pbs" })).closest("li") as HTMLElement;
     expect(within(item).getByText(/gleiche MAC-Adresse/)).toBeInTheDocument();
+    // Container-ID statt des internen Schlüssels
+    expect(within(item).getByText("Container-ID")).toBeInTheDocument();
+    expect(within(item).getByText("105")).toBeInTheDocument();
+    expect(within(item).queryByText("pve:pve1:lxc:105")).not.toBeInTheDocument();
     await user.click(within(item).getByRole("button", { name: "Vorhandenem Asset zuordnen" }));
     expect(within(item).getByLabelText("Zuordnen zu")).toHaveValue("a5");
     await user.click(within(item).getByRole("button", { name: "Zuordnen" }));

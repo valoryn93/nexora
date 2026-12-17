@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { ROLE_LABEL } from "../api/types";
+import { LogoMark, Logo } from "./Logo";
 import { useAuth } from "../auth/AuthContext";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type Theme } from "../theme";
 
@@ -53,7 +54,7 @@ function subClass({ isActive }: { isActive: boolean }) {
   }`;
 }
 
-type Item = { to: string; label: string; end?: boolean; admin?: boolean };
+type Item = { to: string; label: string; end?: boolean; admin?: boolean; also?: string[] };
 type Section = { label: string; to: string; match: string[]; items: Item[] };
 
 /** Menü in vier Bereichen; die Unterpunkte erscheinen als zweite Zeile. */
@@ -76,19 +77,19 @@ export const SECTIONS: Section[] = [
     to: "/discovery",
     match: ["/discovery", "/clients", "/scan", "/ssh", "/snmp"],
     items: [
-      { to: "/discovery", label: "Quellen", end: true },
+      // SNMP und Netzwerkscan sind Quellen und liegen als Reiter unter „Quellen“
+      { to: "/discovery", label: "Quellen", also: ["/discovery/neu", "/discovery/", "/snmp", "/scan"] },
       { to: "/discovery/freigabe", label: "Freigabe" },
       { to: "/clients", label: "Clients" },
-      { to: "/scan", label: "Scan" },
       { to: "/ssh", label: "SSH" },
-      { to: "/snmp", label: "SNMP" },
     ],
   },
   {
     label: "Verwaltung",
-    to: "/berichte",
-    match: ["/berichte", "/jobs", "/benutzer", "/audit"],
+    to: "/system",
+    match: ["/system", "/berichte", "/jobs", "/benutzer", "/audit"],
     items: [
+      { to: "/system", label: "System" },
       { to: "/berichte", label: "Berichte" },
       { to: "/jobs", label: "Jobs" },
       { to: "/benutzer", label: "Benutzer", admin: true },
@@ -97,23 +98,33 @@ export const SECTIONS: Section[] = [
   },
 ];
 
-export function sectionFor(pathname: string): Section {
+/** Ist ein Unterpunkt aktiv? „also“ ergänzt weitere Pfade (z. B. Reiter unter „Quellen“). */
+export function itemActive(item: Item, pathname: string): boolean {
+  if (pathname === item.to) return true;
+  if (item.to === "/discovery" && pathname.startsWith("/discovery/freigabe")) return false;
+  return (item.also ?? []).some((p) => (p.endsWith("/") ? pathname.startsWith(p) : pathname === p || pathname.startsWith(`${p}/`)))
+    || (!item.also && !item.end && pathname.startsWith(`${item.to}/`));
+}
+
+export function sectionFor(pathname: string): Section | null {
   const matches = SECTIONS.filter((s) =>
     s.match.some((m) => (m === "/" ? pathname === "/" : pathname === m || pathname.startsWith(`${m}/`))),
   );
-  return matches[matches.length - 1] ?? (SECTIONS[0] as Section);
+  // Seiten ohne Bereich (z. B. „Mein Konto“) markieren keinen Menüpunkt
+  return matches[matches.length - 1] ?? null;
 }
 
 export default function Layout() {
   const { me, logout } = useAuth();
   const navigate = useNavigate();
   const isAdmin = me?.role === "admin";
-  const current = sectionFor(useLocation().pathname);
+  const { pathname } = useLocation();
+  const current = sectionFor(pathname);
 
   return (
     <div className="mx-auto flex min-h-screen max-w-5xl flex-col px-4 pb-10">
       <header className="flex flex-wrap items-center justify-between gap-3 py-4">
-        <span className="text-xl font-semibold tracking-tight">Nexora</span>
+        <Logo />
         <div className="flex items-center gap-2">
           {me && (
             <span className="hidden text-sm text-slate-600 sm:inline dark:text-slate-400">
@@ -142,27 +153,34 @@ export default function Layout() {
             key={section.label}
             to={section.to}
             end={section.to === "/"}
-            className={() => navClass({ isActive: current.label === section.label })}
+            className={() => navClass({ isActive: current?.label === section.label })}
           >
             {section.label}
           </NavLink>
         ))}
       </nav>
-      {current.items.length > 0 && (
+      {current && current.items.length > 0 && (
         <nav aria-label={`${current.label}: Unterpunkte`} className="-mx-1 mb-6 flex gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-800">
           {current.items
             .filter((item) => !item.admin || isAdmin)
             .map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end ?? false} className={subClass}>
+              <NavLink key={item.to} to={item.to} className={() => subClass({ isActive: itemActive(item, pathname) })}>
                 {item.label}
               </NavLink>
             ))}
         </nav>
       )}
-      {current.items.length === 0 && <div className="mb-6" />}
-      <main className="flex flex-col gap-6">
+      {(!current || current.items.length === 0) && <div className="mb-6" />}
+      <main className="flex flex-1 flex-col gap-6">
         <Outlet />
       </main>
+      <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+        <span className="flex items-center gap-2">
+          <LogoMark className="h-4 w-4" title="" />
+          Nexora · Homelab-Dokumentation
+        </span>
+        <span>Version {__APP_VERSION__}</span>
+      </footer>
     </div>
   );
 }

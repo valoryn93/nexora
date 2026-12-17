@@ -41,8 +41,8 @@ export function NetworkCard({ detail }: { detail: AssetDetail }) {
             "–"
           )}
         </DetailRow>
-        <DetailRow label="Subnetz">
-          {n.subnet ? <span className="font-mono">{n.subnet}</span> : "–"}
+        <DetailRow label="Subnetzmaske">
+          {n.subnet_mask ? <span className="font-mono">{n.subnet_mask}</span> : "–"}
           {n.network && (
             <Link to={`/netze/${n.network.id}`} className="ml-2 text-sky-700 underline dark:text-sky-400">{n.network.name}</Link>
           )}
@@ -410,7 +410,7 @@ export function SshCard({ assetId, admin }: { assetId: string; admin: boolean })
         </div>
       )}
       {editing && (
-        <form onSubmit={save} className="mt-3 grid gap-3 sm:grid-cols-3">
+        <form onSubmit={save} className="mt-3 grid gap-3 sm:grid-cols-3 items-end">
           <Field label="Adresse" hint="Leer = primäre IP-Adresse" value={address} onChange={(e) => setAddress(e.target.value)} />
           <Field label="Port" type="number" min={1} max={65535} value={port} onChange={(e) => setPort(e.target.value)} />
           <div className="flex items-end"><Button type="submit">Speichern</Button></div>

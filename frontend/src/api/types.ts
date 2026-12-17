@@ -7,6 +7,7 @@ export type Me = {
   role: Role;
   must_change_password: boolean;
   totp_enabled: boolean;
+  can_reveal_secrets?: boolean;
 };
 
 export type LoginResponse = { status: "ok" | "totp_required"; user: Me | null };
@@ -20,6 +21,7 @@ export type User = {
   is_active: boolean;
   must_change_password: boolean;
   totp_enabled: boolean;
+  can_reveal_secrets: boolean;
   locked: boolean;
   last_login_at: string | null;
   created_at: string;

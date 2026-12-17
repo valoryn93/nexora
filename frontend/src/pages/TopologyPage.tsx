@@ -7,6 +7,8 @@ import { api, errorMessage } from "../api/client";
 import { ASSET_TYPE_LABEL, type AssetPage } from "../api/inventory";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, Field, Select } from "../components/ui";
+import { iconFor } from "./topologyIcons";
+import { computeLayout } from "./topologyLayout";
 
 type Node = { id: string; kind: "asset" | "network"; label: string; asset_type: string; status: string; vlans: number[] };
 type Edge = { id: string; source: string; target: string; kind: EdgeKind; label: string | null; manual_id: string | null };
@@ -22,23 +24,21 @@ const EDGE_LABEL: Record<EdgeKind, string> = {
   manual: "Manuell",
 };
 
-const EDGE_COLOR: Record<EdgeKind, string> = {
-  host: "#64748b",
-  lldp: "#0284c7",
-  fdb: "#0d9488",
-  network: "#a3a3a3",
-  manual: "#d97706",
-};
 
 const TYPE_COLOR: Record<string, string> = {
   pve_node: "#7c3aed",
   lxc: "#8b5cf6",
-  vm: "#a78bfa",
+  vm: "#6366f1",
   pbs: "#6d28d9",
+  server: "#475569",
+  nas: "#0f766e",
   switch: "#0284c7",
   router: "#0369a1",
   firewall: "#dc2626",
   access_point: "#0ea5e9",
+  home_assistant: "#0891b2",
+  printer: "#64748b",
+  client: "#64748b",
   network: "#94a3b8",
 };
 
@@ -64,26 +64,128 @@ function filterGraph(graph: Graph, kinds: Set<EdgeKind>, showNetworks: boolean, 
   return { nodes, edges };
 }
 
+/**
+ * Beschriftungen stehen nicht auf den Linien, sondern unter dem Namen des angeschlossenen
+ * Geräts: beim Gast Bridge/VLAN, beim Gerät unter einem Switch der Port (wie in UniFi).
+ */
+function nodeDetails(graph: Graph, positions: Record<string, { x: number; y: number }>): Record<string, string> {
+  const details: Record<string, string[]> = {};
+  for (const e of graph.edges) {
+    if (!e.label || e.kind === "network") continue;
+    const s = positions[e.source];
+    const t = positions[e.target];
+    if (!s || !t) continue;
+    // das tiefer (bzw. rechts) liegende Ende ist das angeschlossene Gerät
+    const child = e.kind === "host" || t.y > s.y || (t.y === s.y && t.x > s.x) ? e.target : e.source;
+    const text = e.kind === "host" ? e.label : `↑ ${e.label}`;
+    details[child] = [...(details[child] ?? []), text];
+  }
+  return Object.fromEntries(Object.entries(details).map(([id, lines]) => [id, lines.slice(0, 2).join("\n")]));
+}
+
 function Map({ graph, onOpen }: { graph: Graph; onOpen: (node: Node) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const cy = useRef<Core | null>(null);
   useEffect(() => {
     if (!ref.current) return;
     const dark = document.documentElement.classList.contains("dark");
+    const ink = dark ? "#e2e8f0" : "#0f172a";
+    const surface = dark ? "#0f172a" : "#ffffff";
+    const line = dark ? "#475569" : "#cbd5e1";
+    const positions = computeLayout(graph.nodes, graph.edges);
+    const guests = new Set(graph.edges.filter((e) => e.kind === "host").map((e) => e.target));
+    const detail = nodeDetails(graph, positions);
     const elements: ElementDefinition[] = [
-      ...graph.nodes.map((n) => ({ data: { id: n.id, label: n.label, color: TYPE_COLOR[n.asset_type] ?? "#475569", shape: n.kind === "network" ? "round-rectangle" : "ellipse" } })),
-      ...graph.edges.map((e) => ({ data: { id: e.id, source: e.source, target: e.target, label: e.label ?? "", color: EDGE_COLOR[e.kind] } })),
+      ...graph.nodes.map((n) => {
+        const color = TYPE_COLOR[n.asset_type] ?? (dark ? "#94a3b8" : "#475569");
+        const guest = guests.has(n.id);
+        return {
+          data: {
+            id: n.id,
+            label: detail[n.id] ? `${n.label}\n${detail[n.id]}` : n.label,
+            icon: iconFor(n.asset_type, color),
+            accent: color,
+          },
+          position: positions[n.id] ?? { x: 0, y: 0 },
+          classes: [guest ? "guest" : "device", n.kind === "network" ? "network" : "", n.status === "missing" ? "missing" : ""].join(" "),
+        };
+      }),
+      ...graph.edges
+        .filter((e) => positions[e.source] && positions[e.target])
+        .map((e) => ({ data: { id: e.id, source: e.source, target: e.target }, classes: e.kind })),
     ];
     const instance = cytoscape({
       container: ref.current,
       elements,
-      wheelSensitivity: 0.3,
+      wheelSensitivity: 0.25,
+      minZoom: 0.2,
+      maxZoom: 2.5,
+      autoungrabify: false,
       style: [
-        { selector: "node", style: { "background-color": "data(color)", label: "data(label)", shape: "data(shape)" as never, "font-size": 11, color: dark ? "#e2e8f0" : "#0f172a", "text-valign": "bottom", "text-margin-y": 4, width: 26, height: 26 } },
-        { selector: "edge", style: { width: 2, "line-color": "data(color)", "curve-style": "bezier", label: "data(label)", "font-size": 8, color: dark ? "#94a3b8" : "#475569", "text-rotation": "autorotate" } },
-        { selector: ":selected", style: { "border-width": 3, "border-color": "#f59e0b" } },
+        {
+          selector: "node",
+          style: {
+            shape: "round-rectangle",
+            width: 38,
+            height: 38,
+            "background-color": surface,
+            "background-image": "data(icon)",
+            "background-width": "62%",
+            "background-height": "62%",
+            "border-width": 1,
+            "border-color": line,
+            label: "data(label)",
+            "font-size": 10.5,
+            "font-family": "ui-sans-serif, system-ui, sans-serif",
+            color: ink,
+            "text-valign": "bottom",
+            "text-margin-y": 6,
+            "text-wrap": "wrap",
+            "text-max-width": "170px",
+            "line-height": 1.3,
+            // Linien laufen hinter der Beschriftung durch, nicht über den Text
+            "text-background-color": surface,
+            "text-background-opacity": 1,
+            "text-background-padding": "2px",
+            "text-background-shape": "roundrectangle",
+          },
+        },
+        {
+          selector: "node.guest",
+          style: {
+            width: 26,
+            height: 26,
+            "text-valign": "center",
+            "text-halign": "right",
+            "text-margin-x": 8,
+            "text-margin-y": 0,
+            "text-wrap": "wrap",
+            "text-max-width": "170px",
+            "font-size": 10,
+            "line-height": 1.35,
+          },
+        },
+        { selector: "node.network", style: { shape: "round-rectangle", width: 44, height: 30, "border-style": "dashed" } },
+        { selector: "node.missing", style: { opacity: 0.45, "border-style": "dashed" } },
+        { selector: "node:selected", style: { "border-width": 2, "border-color": "#0e7490" } },
+        { selector: "node:active", style: { "overlay-opacity": 0 } },
+        {
+          selector: "edge",
+          style: {
+            width: 1.2,
+            "line-color": line,
+            "curve-style": "taxi",
+            "taxi-direction": "downward",
+            "taxi-turn": "50%",
+          },
+        },
+        // Gäste: senkrechter Strang unter dem Host, waagerecht zum Gast
+        { selector: "edge.host", style: { "taxi-turn": "100%", "target-endpoint": "-50% 0%", "source-endpoint": "0% 50%" } },
+        { selector: "edge.lldp", style: { "line-color": dark ? "#38bdf8" : "#0284c7", width: 1.6 } },
+        { selector: "edge.manual", style: { "line-style": "dashed", "line-color": "#d97706" } },
+        { selector: "edge.network", style: { "line-style": "dotted" } },
       ],
-      layout: { name: "cose", animate: false, nodeRepulsion: () => 9000, idealEdgeLength: () => 90 },
+      layout: { name: "preset", fit: true, padding: 40 },
     });
     instance.on("tap", "node", (event) => {
       const node = graph.nodes.find((n) => n.id === event.target.id());
@@ -94,8 +196,20 @@ function Map({ graph, onOpen }: { graph: Graph; onOpen: (node: Node) => void }) 
   }, [graph, onOpen]);
   return (
     <div className="flex flex-col gap-2">
-      <div ref={ref} role="img" aria-label="Topologie-Karte" className="relative h-[65vh] w-full rounded-xl border border-slate-200 dark:border-slate-800" />
-      <div><Button variant="secondary" onClick={() => cy.current?.fit(undefined, 30)}>Ansicht einpassen</Button></div>
+      <div
+        ref={ref}
+        role="img"
+        aria-label="Topologie-Karte"
+        className="topology-canvas relative h-[70vh] w-full rounded-xl border border-slate-200 dark:border-slate-800"
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="secondary" size="sm" onClick={() => cy.current?.fit(undefined, 40)}>Ansicht einpassen</Button>
+        <ul className="flex flex-wrap gap-3 text-xs text-slate-600 dark:text-slate-400">
+          <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-5 bg-sky-600" />LLDP</li>
+          <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-5 bg-slate-300 dark:bg-slate-600" />MAC-Tabelle / Host</li>
+          <li className="flex items-center gap-1.5"><span className="inline-block w-5 border-t border-dashed border-amber-600" />Manuell</li>
+        </ul>
+      </div>
     </div>
   );
 }
@@ -132,7 +246,7 @@ function ManualEdges({ admin }: { admin: boolean }) {
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
       {admin && (
         <form
-          className="mb-4 grid gap-3 sm:grid-cols-4"
+          className="mb-4 grid gap-3 sm:grid-cols-4 items-end"
           onSubmit={async (e) => {
             e.preventDefault();
             setError(null);
@@ -168,7 +282,7 @@ function ManualEdges({ admin }: { admin: boolean }) {
               {e.label && <span className="ml-2 text-xs text-slate-600 dark:text-slate-400">{e.label}</span>}
             </span>
             {admin && (
-              <Button variant="ghost" className="min-h-8 px-2" onClick={async () => { await api.delete(`/topology/edges/${e.id}`); await refresh(); }}>
+              <Button variant="ghost" size="sm" onClick={async () => { await api.delete(`/topology/edges/${e.id}`); await refresh(); }}>
                 Entfernen
               </Button>
             )}

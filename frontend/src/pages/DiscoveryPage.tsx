@@ -1,3 +1,4 @@
+import SourceTabs from "../components/SourceTabs";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -65,13 +66,14 @@ export function SourcesPage() {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Discovery</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Quellen</h1>
         {admin && (
-          <Link to="/discovery/neu" className="rounded-lg bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800">
+          <Link to="/discovery/neu" className="inline-flex h-10 items-center rounded-lg bg-sky-700 px-4 text-sm font-medium text-white hover:bg-sky-800">
             Quelle hinzufügen
           </Link>
         )}
       </div>
+      <SourceTabs />
       {error && <Alert>{error}</Alert>}
       {sources.error && <Alert>{errorMessage(sources.error)}</Alert>}
       {sources.data?.length === 0 && (
@@ -260,7 +262,7 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
     <form onSubmit={submit} className="flex flex-col gap-6" noValidate>
       {error && <Alert>{error}</Alert>}
       <Card title="Verbindung">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 items-end">
           <Select label="Art" value={form.kind} disabled={!!existing} onChange={(e) => changeKind(e.target.value as SourceKind)}>
             <option value="pve">{SOURCE_KIND_LABEL.pve}</option>
             <option value="pbs">{SOURCE_KIND_LABEL.pbs}</option>
@@ -342,7 +344,7 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
       )}
 
       <Card title="API-Token (nur lesend)">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 items-end">
           <Field
             label={form.kind === "opnsense" ? "API-Key" : form.kind === "homeassistant" ? "Bezeichnung" : "Token-ID"}
             value={form.token_id}
@@ -540,10 +542,12 @@ export function CandidatesPage() {
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">Freigabeliste</h1>
+<div className="flex">
       <Select label="Anzeigen" value={view} onChange={(e) => { setView(e.target.value as "pending" | "ignored"); setSelected(new Set()); }}>
         <option value="pending">Neue Funde</option>
         <option value="ignored">Ignorierte Funde</option>
       </Select>
+      </div>
       {message && <Alert kind={message.kind}>{message.text}</Alert>}
       {selectable && items.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
@@ -592,7 +596,14 @@ export function CandidatesPage() {
             </div>
             <dl className="mt-2 divide-y divide-slate-200 dark:divide-slate-800">
               <DetailRow label="Quelle">{c.source_name}</DetailRow>
-              <DetailRow label="Schlüssel"><span className="font-mono text-xs">{c.external_key}</span></DetailRow>
+              {(typeof c.facts["pve.vmid"] === "number" || typeof c.facts["pve.vmid"] === "string") && (
+                <DetailRow label={c.asset_type === "lxc" ? "Container-ID" : c.asset_type === "vm" ? "VM-ID" : "ID"}>
+                  <span className="font-mono">{String(c.facts["pve.vmid"])}</span>
+                  {typeof c.facts["pve.node"] === "string" && (
+                    <span className="ml-2 text-xs text-slate-600 dark:text-slate-400">auf {c.facts["pve.node"]}</span>
+                  )}
+                </DetailRow>
+              )}
               {c.hostname && <DetailRow label="Hostname">{c.hostname}</DetailRow>}
               <DetailRow label="IP-Adressen">{c.addresses.join(", ") || "–"}</DetailRow>
               <DetailRow label="MAC-Adressen"><span className="font-mono text-xs">{c.macs.join(", ") || "–"}</span></DetailRow>

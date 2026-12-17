@@ -209,4 +209,17 @@ def test_cli_create_admin_and_reset(
     capsys.readouterr()
 
     assert main(["status"]) == EXIT_OK
-    assert json.loads(capsys.readouterr().out)["database_revision"] == "0010_reports"
+    assert json.loads(capsys.readouterr().out)["database_revision"] == "0011_access_passwords"
+
+
+def test_totp_qr_is_standalone_svg() -> None:
+    """Ein SVG in <img> braucht den Namensraum, sonst bleibt der QR-Code leer."""
+    import base64
+
+    from nexora.security.totp import qr_svg_data_uri
+
+    uri = qr_svg_data_uri("otpauth://totp/Nexora:admin?secret=JBSWY3DPEHPK3PXP&issuer=Nexora")
+    assert uri.startswith("data:image/svg+xml;base64,")
+    svg = base64.b64decode(uri.split(",", 1)[1]).decode()
+    assert svg.startswith("<svg") and 'xmlns="http://www.w3.org/2000/svg"' in svg
+    assert "<path" in svg and "class=" not in svg

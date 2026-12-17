@@ -200,10 +200,12 @@ def pve_routes() -> dict[str, Any]:
                 "iface": "vmbr0",
                 "type": "bridge",
                 "cidr": "192.168.10.2/24",
+                "gateway": "192.168.10.1",
                 "bridge_ports": "enp1s0",
                 "comments": "LAN",
             },
         ],
+        f"{node}/dns": {"dns1": "192.168.10.1", "dns2": "9.9.9.9", "search": "lan"},
         f"{node}/qemu": [
             {"vmid": 101, "name": "docker-vm", "status": "running", "maxdisk": 34359738368},
             {"vmid": 9000, "name": "debian-template", "status": "stopped", "template": 1},

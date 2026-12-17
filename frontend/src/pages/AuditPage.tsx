@@ -49,7 +49,7 @@ export default function AuditPage() {
             <select
               value={action}
               onChange={(e) => setAction(e.target.value)}
-              className="min-h-10 rounded-lg border border-slate-300 bg-white px-2 dark:border-slate-700 dark:bg-slate-900"
+              className="h-10 rounded-lg border border-slate-300 bg-white px-2 text-sm dark:border-slate-700 dark:bg-slate-900"
             >
               <option value="">Alle</option>
               {Object.entries(ACTIONS).map(([key, label]) => (

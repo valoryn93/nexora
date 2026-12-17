@@ -25,7 +25,7 @@ describe("Berichte", () => {
       "GET /auth/me": { status: 200, body: ADMIN },
       "GET /reports": { status: 200, body: [report] },
       "POST /reports": { status: 202, body: { job_id: "j9" } },
-      "GET /jobs/j9": { status: 404, body: { status: 404, code: "not_found", title: "x" } },
+      "GET /jobs/j9": { status: 200, body: { job: { id: "j9", status: "succeeded", progress: 100, error: null }, logs: [] } },
     });
     const user = userEvent.setup();
     renderAt("/berichte");
@@ -34,7 +34,9 @@ describe("Berichte", () => {
     expect(screen.getByText("Gesamt")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Gesamtbericht erstellen" }));
     await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ scope: "all" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/jobs/j9"));
+    // Die Seite bleibt auf „Berichte“ und meldet den Abschluss
+    expect(await screen.findByText(/Bericht fertig/)).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/berichte");
   });
 
   it("zeigt Read-only nur Downloads", async () => {

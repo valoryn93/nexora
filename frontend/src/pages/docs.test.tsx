@@ -86,7 +86,7 @@ describe("Dienste und Zugänge", () => {
       "GET /services": { status: 200, body: [] },
       "GET /access-refs": { status: 200, body: [] },
       "POST /services": { status: 201, body: {} },
-      "POST /access-refs": problem(422, "validation_failed", "Nexora speichert keine Passwörter."),
+      "POST /access-refs": problem(422, "validation_failed", "Passwörter bitte nur im Feld „Passwort“ eintragen."),
     });
     const user = userEvent.setup();
     renderAt("/assets/a1");
@@ -106,11 +106,11 @@ describe("Dienste und Zugänge", () => {
 
     await user.click(screen.getByRole("button", { name: "Zugang hinzufügen" }));
     const access = screen.getByRole("form", { name: "Zugang" });
-    expect(within(access).queryByLabelText(/Passwort/)).not.toBeInTheDocument();
+    expect(within(access).getByLabelText("Passwort")).toHaveAttribute("type", "password");
     await user.type(within(access).getByLabelText("Name"), "Web-Oberfläche");
     await user.type(within(access).getByLabelText("Notizen"), "Passwort: geheim");
     await user.click(within(access).getByRole("button", { name: "Speichern" }));
-    expect(await screen.findByText("Nexora speichert keine Passwörter.")).toBeInTheDocument();
+    expect(await screen.findByText(/nur im Feld „Passwort“/)).toBeInTheDocument();
   });
 
   it("listet alle Dienste mit Verweis auf das Asset", async () => {
@@ -196,3 +196,60 @@ describe("Übersicht", () => {
     expect(screen.getByRole("link", { name: "pbs" })).toHaveAttribute("href", "/assets/p1");
   });
 });
+
+describe("Passwörter in Zugängen", () => {
+  const entry = {
+    id: "r1", asset: null, name: "Proxmox root", username: "root", url: null, storage_location: null, notes: null,
+    has_password: true, version: 1,
+  };
+
+  it("kopiert das Passwort mit Recht in die Zwischenablage", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: { ...READER, can_reveal_secrets: true } },
+      "GET /access-refs": { status: 200, body: [entry] },
+      "POST /access-refs/r1/reveal": { status: 200, body: { password: "S3hr-geheim!" } },
+    });
+    const user = userEvent.setup();
+    // nach userEvent.setup(), das eine eigene Zwischenablage einrichtet
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderAt("/zugaenge");
+    expect(screen.queryByText("S3hr-geheim!")).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Passwort von Proxmox root kopieren" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("S3hr-geheim!"));
+    expect(await screen.findByText("Kopiert ✓")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST" && c.path === "/access-refs/r1/reveal")).toBe(true);
+    expect(screen.queryByText("S3hr-geheim!")).not.toBeInTheDocument();
+  });
+
+  it("zeigt ohne Recht nur, dass ein Passwort hinterlegt ist", async () => {
+    mockApi({
+      "GET /auth/me": { status: 200, body: { ...ADMIN, can_reveal_secrets: false } },
+      "GET /access-refs": { status: 200, body: [entry] },
+    });
+    renderAt("/zugaenge");
+    expect(await screen.findByText("verschlüsselt hinterlegt")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Passwort von/ })).not.toBeInTheDocument();
+  });
+
+  it("sendet beim Bearbeiten ein leeres Passwort nicht mit und kann es entfernen", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /access-refs": { status: 200, body: [entry] },
+      "GET /assets": { status: 200, body: { items: [], total: 0 } },
+      "PATCH /access-refs/r1": { status: 200, body: entry },
+    });
+    const user = userEvent.setup();
+    renderAt("/zugaenge");
+    await user.click(await screen.findByRole("button", { name: "Bearbeiten" }));
+    expect(screen.getByText("Hinterlegt – leer lassen, um es zu behalten")).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Hinterlegtes Passwort entfernen"));
+    await user.click(screen.getByRole("button", { name: "Speichern" }));
+    await waitFor(() => {
+      const body = calls.find((c) => c.method === "PATCH")?.body as Record<string, unknown>;
+      expect(body.remove_password).toBe(true);
+      expect("password" in body).toBe(false);
+    });
+  });
+});
+

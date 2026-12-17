@@ -200,7 +200,8 @@ async def test_full_ssh_flow(
     assert detail["asset"]["name"] == "web01"
     assert [i["name"] for i in detail["interfaces"]] == ["eth0"]
     network = detail["network"]
-    assert network["primary_address"] == "192.168.10.40/24"
+    assert network["primary_address"] == "192.168.10.40"
+    assert network["subnet_mask"] == "255.255.255.0" and network["prefix_length"] == 24
     assert network["subnet"] == "192.168.10.0/24"
     assert network["gateway"] == "192.168.10.1" and network["gateway_source"] == "system"
     assert network["dns_servers"] == ["192.168.10.53", "1.1.1.1"]
@@ -483,7 +484,7 @@ async def test_network_summary_falls_back_to_network(admin: AsyncClient) -> None
     )
     assert address.status_code == 201, address.text
     network = (await admin.get(f"{API}/assets/{asset_id}")).json()["network"]
-    assert network["primary_address"] == "10.20.0.7/24"
+    assert network["primary_address"] == "10.20.0.7"
     assert network["network"]["name"] == "LAN" and network["subnet"] == "10.20.0.0/24"
     assert network["gateway"] == "10.20.0.1" and network["gateway_source"] == "network"
     assert network["dns_servers"] == ["10.20.0.53", "9.9.9.9"]

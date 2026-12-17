@@ -227,6 +227,8 @@ def _asset(section: AssetSection, width: float, detailed: bool) -> list[Any]:
     net = section.network
     if net.get("primary_address"):
         rows.append(("Adresse", f"{net['primary_address']} ({net.get('interface') or '–'})"))
+    if net.get("subnet_mask"):
+        rows.append(("Subnetzmaske", str(net["subnet_mask"])))
     if net.get("gateway"):
         rows.append(("Gateway", str(net["gateway"])))
     if net.get("dns_servers"):
@@ -253,7 +255,7 @@ def _asset(section: AssetSection, width: float, detailed: bool) -> list[Any]:
         flow.append(Paragraph("Dienste", S["h3"]))
         flow.append(_pairs(section.services, width))
     if section.access:
-        flow.append(Paragraph("Zugänge (nur Verweise, keine Passwörter)", S["h3"]))
+        flow.append(Paragraph("Zugänge (Passwörter sind nie im Bericht)", S["h3"]))
         flow.append(_pairs(section.access, width))
     if section.doc:
         flow.append(Paragraph("Dokumentation", S["h3"]))
@@ -340,7 +342,7 @@ def render(data: ReportData, target: Path, *, generated_at: datetime, detailed: 
             )
         )
     if data.general_access:
-        flow.append(Paragraph("Allgemeine Zugänge (nur Verweise)", S["h2"]))
+        flow.append(Paragraph("Allgemeine Zugänge (ohne Passwörter)", S["h2"]))
         flow.append(_pairs(data.general_access, width))
     if len(flow) > 8:
         flow.append(PageBreak())

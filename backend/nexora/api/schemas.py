@@ -48,6 +48,7 @@ class UserOut(BaseModel):
     is_active: bool
     must_change_password: bool
     totp_enabled: bool
+    can_reveal_secrets: bool
     locked: bool
     last_login_at: datetime | None
     created_at: datetime
@@ -63,6 +64,7 @@ class UserOut(BaseModel):
             is_active=user.is_active,
             must_change_password=user.must_change_password,
             totp_enabled=user.totp_enabled,
+            can_reveal_secrets=user.can_reveal_secrets,
             locked=locked,
             last_login_at=user.last_login_at,
             created_at=user.created_at,
@@ -77,6 +79,7 @@ class MeOut(BaseModel):
     role: Role
     must_change_password: bool
     totp_enabled: bool
+    can_reveal_secrets: bool = False
 
 
 class LoginOut(BaseModel):
@@ -203,12 +206,14 @@ class UserCreateIn(Input):
     username: Username
     display_name: DisplayName
     role: Role
+    can_reveal_secrets: bool = False
 
 
 class UserUpdateIn(Input):
     display_name: DisplayName | None = None
     role: Role | None = None
     is_active: bool | None = None
+    can_reveal_secrets: bool | None = None
 
 
 class AuditQuery(Input):

@@ -26,7 +26,7 @@ const detail = {
   addresses: [{ id: "ip1", interface_id: "i1", address: "192.168.10.2/24", network_id: null, is_primary: true, source: "manual", conflicts: ["anderes"] }],
   facts: [{ key: "os.version", value: "13", source: "manual", collected_at: "2026-12-16T06:00:00Z" }],
   network: {
-    primary_address: "192.168.10.2/24", interface: "vmbr0", network: null, subnet: "192.168.10.0/24",
+    primary_address: "192.168.10.2", interface: "vmbr0", network: null, subnet: "192.168.10.0/24",
     gateway: "192.168.10.1", gateway_source: "pve", dns_servers: [], dns_source: null,
   },
 };
@@ -186,18 +186,30 @@ describe("Jobs", () => {
   });
 });
 
-describe("Übersicht", () => {
-  it("zeigt Kennzahlen und warnt ohne Worker", async () => {
+describe("Übersicht und System", () => {
+  it("zeigt Kennzahlen und das Diagramm der Betriebssysteme", async () => {
+    mockApi({
+      "GET /auth/me": { status: 200, body: READER },
+      "GET /system/summary": { status: 200, body: { assets_by_type: { lxc: 5, vm: 2 }, networks: 4, workers_online: 0, failed_jobs_24h: 1, os_counts: { "Debian 13": 5, Windows: 2 } } },
+    });
+    renderAt("/");
+    expect(await screen.findByText("7")).toBeInTheDocument();
+    expect(screen.getByText("LXC-Container")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Assets je Betriebssystem: Debian 13 5, Windows 2/ })).toBeInTheDocument();
+    expect(screen.queryByText("Systemstatus")).not.toBeInTheDocument();
+  });
+
+  it("zeigt Systemstatus und Job-Engine unter Verwaltung › System und warnt ohne Worker", async () => {
     mockApi({
       "GET /auth/me": { status: 200, body: ADMIN },
       "GET /health": { status: 200, body: { status: "ok", database: "ok" } },
       "GET /system/summary": { status: 200, body: { assets_by_type: { lxc: 5, vm: 2 }, networks: 4, workers_online: 0, failed_jobs_24h: 1 } },
       "GET /system/status": { status: 200, body: { version: "0.3.0", workers: [], queued_jobs: 2, running_jobs: 0, oldest_queued_seconds: 95, failed_jobs_24h: 1, schedules: [{ name: "wartung.jobs", kind: "maintenance.purge_jobs", label: "Alte Jobs entfernen", interval_seconds: 86400, enabled: true, last_enqueued_at: null }] } },
     });
-    renderAt("/");
-    expect(await screen.findByText("7")).toBeInTheDocument();
-    expect(screen.getByText("LXC-Container")).toBeInTheDocument();
+    renderAt("/system");
+    expect(await screen.findByText("Betriebsbereit")).toBeInTheDocument();
     expect(await screen.findByText(/Kein Worker aktiv/)).toBeInTheDocument();
+    expect(screen.getAllByText(__APP_VERSION__).length).toBeGreaterThan(0);
     expect(screen.getByText("Nicht aktiv")).toBeInTheDocument();
     expect(screen.getByText(/alle 1 Tag/)).toBeInTheDocument();
   });

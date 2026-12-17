@@ -128,6 +128,7 @@ def _access_line(ref: AccessRef) -> tuple[str, str]:
         f"Benutzer: {ref.username}" if ref.username else None,
         f"Adresse: {ref.url}" if ref.url else None,
         f"Ablage: {ref.storage_location}" if ref.storage_location else None,
+        "Passwort hinterlegt (verschlüsselt, nicht im Bericht)" if ref.password_secret_id else None,
         ref.notes,
     ]
     return ref.name, " · ".join(p for p in parts if p) or "–"

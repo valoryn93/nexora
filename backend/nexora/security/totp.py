@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import time
 
 import pyotp
@@ -25,7 +26,21 @@ def provisioning_uri(secret: str, account: str, issuer: str) -> str:
 
 
 def qr_svg_data_uri(uri: str) -> str:
-    svg = segno.make(uri, error="m").svg_inline(scale=5, border=2, dark="#000", light="#fff")
+    # Vollständiges SVG-Dokument mit Namensraum: Ohne xmlns zeigt der Browser ein SVG
+    # in <img> nicht an (Fehler bis 1.0.0: QR-Code blieb leer).
+    buffer = io.BytesIO()
+    segno.make(uri, error="m").save(
+        buffer,
+        kind="svg",
+        scale=5,
+        border=2,
+        dark="#000",
+        light="#fff",
+        xmldecl=False,
+        svgclass=None,
+        lineclass=None,
+    )
+    svg = buffer.getvalue().decode("utf-8")
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
 
 

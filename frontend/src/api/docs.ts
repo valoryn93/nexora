@@ -23,6 +23,7 @@ export type AccessEntry = {
   url: string | null;
   storage_location: string | null;
   notes: string | null;
+  has_password: boolean;
   version: number;
 };
 

@@ -31,8 +31,8 @@ const fact = (key: string, value: unknown) => ({ key, value, source: "discovery"
 const detail = {
   asset, parent: null, children: [], interfaces: [], addresses: [],
   network: {
-    primary_address: "192.168.10.20/24", interface: "eth0", network: { id: "n1", name: "LAN", cidr: "192.168.10.0/24" },
-    subnet: "192.168.10.0/24", gateway: "192.168.10.1", gateway_source: "system", dns_servers: ["192.168.10.53", "1.1.1.1"], dns_source: "network",
+    primary_address: "192.168.10.20", interface: "eth0", network: { id: "n1", name: "LAN", cidr: "192.168.10.0/24" },
+    subnet: "192.168.10.0/24", subnet_mask: "255.255.255.0", prefix_length: 24, gateway: "192.168.10.1", gateway_source: "system", dns_servers: ["192.168.10.53", "1.1.1.1"], dns_source: "network",
   },
   facts: [
     fact("system.os_name", "Debian GNU/Linux 13 (trixie)"),
@@ -127,8 +127,9 @@ describe("Asset: Netzwerk und System", () => {
     });
     renderAt("/assets/a1");
     const card = (await screen.findByRole("heading", { name: "Netzwerk" })).closest("section") as HTMLElement;
-    expect(within(card).getByText("192.168.10.20/24")).toBeInTheDocument();
-    expect(within(card).getByText("192.168.10.0/24")).toBeInTheDocument();
+    expect(within(card).getByText("192.168.10.20")).toBeInTheDocument();
+    expect(within(card).getByText("255.255.255.0")).toBeInTheDocument();
+    expect(within(card).queryByText("192.168.10.20/24")).not.toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "LAN" })).toHaveAttribute("href", "/netze/n1");
     expect(within(card).getByText("192.168.10.1")).toBeInTheDocument();
     expect(within(card).getByText("(vom System)")).toBeInTheDocument();

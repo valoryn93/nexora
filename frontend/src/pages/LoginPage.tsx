@@ -1,3 +1,4 @@
+import { LogoMark } from "../components/Logo";
 import { useRef, useState, type FormEvent } from "react";
 import { Navigate } from "react-router";
 import { api, errorMessage } from "../api/client";
@@ -75,7 +76,10 @@ export default function LoginPage() {
   return (
     <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 px-4 py-10">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">Nexora</h1>
+        <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+          <LogoMark className="h-9 w-9" title="" />
+          Nexora
+        </h1>
         <ThemeToggle />
       </div>
       {error && <Alert>{error}</Alert>}

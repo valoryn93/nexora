@@ -1,3 +1,4 @@
+import SourceTabs from "../components/SourceTabs";
 /** SNMP: Profile, Gerät hinzufügen, Vorschläge aus LLDP, Geräte mit Mehrfachauswahl. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
@@ -110,15 +111,15 @@ function ProfilesCard({ admin }: { admin: boolean }) {
             </span>
             {admin && (
               <span className="flex gap-1">
-                <Button variant="ghost" className="min-h-8 px-2" onClick={() => { setEditing(p); setForm({ ...EMPTY_PROFILE, name: p.name, snmp_version: p.snmp_version, username: p.username ?? "", auth_protocol: p.auth_protocol ?? "", priv_protocol: p.priv_protocol ?? "" }); }}>Bearbeiten</Button>
-                <Button variant="ghost" className="min-h-8 px-2" onClick={() => remove(p)}>Löschen</Button>
+                <Button variant="ghost" size="sm" onClick={() => { setEditing(p); setForm({ ...EMPTY_PROFILE, name: p.name, snmp_version: p.snmp_version, username: p.username ?? "", auth_protocol: p.auth_protocol ?? "", priv_protocol: p.priv_protocol ?? "" }); }}>Bearbeiten</Button>
+                <Button variant="ghost" size="sm" onClick={() => remove(p)}>Löschen</Button>
               </span>
             )}
           </li>
         ))}
       </ul>
       {form && (
-        <form onSubmit={save} className="mt-4 grid gap-3 sm:grid-cols-2" aria-label="SNMP-Profil">
+        <form onSubmit={save} className="mt-4 grid gap-3 sm:grid-cols-2 items-end" aria-label="SNMP-Profil">
           <Field label="Name" required value={form.name} onChange={(e) => set("name", e.target.value)} />
           <Select label="Version" value={form.snmp_version} onChange={(e) => set("snmp_version", e.target.value as "1" | "2c" | "3")}>
             <option value="3">SNMP v3 (empfohlen, wenn das Gerät es kann)</option>
@@ -203,7 +204,7 @@ function AddDeviceCard({ profiles, preset, onDone }: { profiles: SnmpProfile[]; 
   return (
     <Card title="Gerät hinzufügen">
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-3 items-end">
         <Field label="IP-Adresse" value={address} onChange={(e) => { setAddress(e.target.value); setProbe(null); }} />
         <Field label="Port" type="number" min={1} max={65535} value={port} onChange={(e) => setPort(e.target.value)} />
         <Select label="Profil" value={profileId} onChange={(e) => { setProfileId(e.target.value); setProbe(null); }}>
@@ -219,7 +220,7 @@ function AddDeviceCard({ profiles, preset, onDone }: { profiles: SnmpProfile[]; 
             <DetailRow label="Name (sysName)">{probe.sys_name ?? "–"}</DetailRow>
             <DetailRow label="Beschreibung">{probe.sys_descr ?? "–"}</DetailRow>
           </dl>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 items-end">
             <Field label="Name des Assets" value={name} onChange={(e) => setName(e.target.value)} required />
             <Select label="Typ" value={type} onChange={(e) => setType(e.target.value as AssetType)}>
               {Object.entries(ASSET_TYPE_LABEL).map(([v, l]) => (
@@ -273,7 +274,8 @@ export default function SnmpPage() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">SNMP</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Quellen</h1>
+      <SourceTabs />
       {message && <Alert kind={message.kind}>{message.text}</Alert>}
       <ProfilesCard admin={admin} />
       {admin && profiles.data && (
@@ -296,7 +298,7 @@ export default function SnmpPage() {
                     an {s.seen_at.map((p) => `${p.asset_name} ${p.port}`).join(", ")}
                   </span>
                 </span>
-                {admin && <Button variant="secondary" className="min-h-8 px-2" onClick={() => setPreset({ address: s.address, name: s.name ?? "" })}>Hinzufügen</Button>}
+                {admin && <Button variant="secondary" size="sm" onClick={() => setPreset({ address: s.address, name: s.name ?? "" })}>Hinzufügen</Button>}
               </li>
             ))}
           </ul>

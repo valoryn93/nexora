@@ -107,6 +107,8 @@ export type NetworkSummary = {
   interface: string | null;
   network: { id: string; name: string; cidr: string } | null;
   subnet: string | null;
+  subnet_mask?: string | null;
+  prefix_length?: number | null;
   gateway: string | null;
   gateway_source: "system" | "pve" | "network" | null;
   dns_servers: string[];
@@ -117,6 +119,7 @@ export const VALUE_SOURCE_LABEL: Record<string, string> = {
   system: "vom System",
   pve: "aus Proxmox",
   network: "aus dem Netz",
+  host: "vom Proxmox-Host",
 };
 
 export type AssetDetail = {
@@ -206,6 +209,7 @@ export type SystemStatus = {
 };
 
 export type Summary = {
+  os_counts?: Record<string, number>;
   assets_by_type: Partial<Record<AssetType, number>>;
   networks: number;
   workers_online: number;

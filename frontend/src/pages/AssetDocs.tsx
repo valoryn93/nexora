@@ -130,7 +130,7 @@ export function ServicesCard({ assetId, admin }: { assetId?: string; admin: bool
     >
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
       {form && (
-        <form onSubmit={submit} aria-label="Dienst" className="mb-4 grid gap-3 sm:grid-cols-2">
+        <form onSubmit={submit} aria-label="Dienst" className="mb-4 grid gap-3 sm:grid-cols-2 items-end">
           {!assetId && !editing && <AssetPicker value={form.asset_id} onChange={(v) => setForm({ ...form, asset_id: v })} />}
           <Field label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           <Field label="Adresse" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} hint="z. B. https://cloud.lan" />
@@ -164,11 +164,11 @@ export function ServicesCard({ assetId, admin }: { assetId?: string; admin: bool
             </div>
             {admin && (
               <div className="flex gap-1">
-                <Button variant="ghost" className="min-h-8 px-2" onClick={() => {
+                <Button variant="ghost" size="sm" onClick={() => {
                   setEditing(s);
                   setForm({ asset_id: s.asset.id, name: s.name, url: s.url ?? "", port: s.port ? String(s.port) : "", protocol: s.protocol ?? "", description: s.description ?? "" });
                 }}>Bearbeiten</Button>
-                <Button variant="ghost" className="min-h-8 px-2" onClick={async () => {
+                <Button variant="ghost" size="sm" onClick={async () => {
                   if (!window.confirm(`Dienst ${s.name} entfernen?`)) return;
                   try { await api.delete(`/services/${s.id}`); await refresh(); } catch (err) { setError(errorMessage(err)); }
                 }}>Entfernen</Button>
@@ -183,8 +183,43 @@ export function ServicesCard({ assetId, admin }: { assetId?: string; admin: bool
 
 // ------------------------------------------------------------------ Zugangsreferenzen
 
-type AccessForm = { asset_id: string; name: string; username: string; url: string; storage_location: string; notes: string };
-const EMPTY_ACCESS: AccessForm = { asset_id: "", name: "", username: "", url: "", storage_location: "", notes: "" };
+type AccessForm = {
+  asset_id: string;
+  name: string;
+  username: string;
+  url: string;
+  storage_location: string;
+  notes: string;
+  password: string;
+  remove_password: boolean;
+};
+const EMPTY_ACCESS: AccessForm = { asset_id: "", name: "", username: "", url: "", storage_location: "", notes: "", password: "", remove_password: false };
+
+/** Passwort abrufen und in die Zwischenablage legen (nur mit dem Recht des Benutzers). */
+function CopyPassword({ refId, name }: { refId: string; name: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "error">("idle");
+  const [message, setMessage] = useState<string | null>(null);
+  const copy = async () => {
+    setMessage(null);
+    try {
+      const { password } = await api.post<{ password: string }>(`/access-refs/${refId}/reveal`);
+      await navigator.clipboard.writeText(password);
+      setState("copied");
+      window.setTimeout(() => setState("idle"), 3000);
+    } catch (err) {
+      setState("error");
+      setMessage(errorMessage(err));
+    }
+  };
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <Button variant="secondary" size="sm" onClick={copy} aria-label={`Passwort von ${name} kopieren`}>
+        {state === "copied" ? "Kopiert ✓" : "Passwort kopieren"}
+      </Button>
+      {message && <span className="text-xs text-red-700 dark:text-red-300">{message}</span>}
+    </span>
+  );
+}
 
 export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolean }) {
   const queryClient = useQueryClient();
@@ -192,6 +227,8 @@ export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolea
     queryKey: ["access", assetId ?? "all"],
     queryFn: () => api.get<AccessEntry[]>("/access-refs", assetId ? { query: { asset_id: assetId } } : undefined),
   });
+  const { me } = useAuth();
+  const canReveal = me?.can_reveal_secrets === true;
   const [form, setForm] = useState<AccessForm | null>(null);
   const [editing, setEditing] = useState<AccessEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -208,6 +245,9 @@ export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolea
       storage_location: form.storage_location.trim() || null,
       notes: form.notes.trim() || null,
       ...(assetId ? {} : { asset_id: form.asset_id || null }),
+      // Leer = unverändert; das Passwort wird nie zurückgeliefert
+      ...(form.password ? { password: form.password } : {}),
+      ...(editing && form.remove_password && !form.password ? { remove_password: true } : {}),
     };
     try {
       if (editing) {
@@ -229,17 +269,32 @@ export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolea
       actions={admin && !form ? <Button variant="secondary" onClick={() => { setEditing(null); setForm(EMPTY_ACCESS); }}>Zugang hinzufügen</Button> : undefined}
     >
       <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">
-        Nexora speichert keine Passwörter – nur, wo ein Zugang zu finden ist (z. B. Eintrag im Passwortmanager).
+        Passwörter werden verschlüsselt gespeichert, nie angezeigt und erscheinen in keinem Bericht. Wer das Recht
+        „Passwörter abrufen“ hat, kann sie in die Zwischenablage kopieren; jeder Abruf steht im Audit-Log.
       </p>
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
       {form && (
-        <form onSubmit={submit} aria-label="Zugang" className="mb-4 grid gap-3 sm:grid-cols-2">
+        <form onSubmit={submit} aria-label="Zugang" className="mb-4 grid gap-3 sm:grid-cols-2 items-end">
           {!assetId && <AssetPicker value={form.asset_id} onChange={(v) => setForm({ ...form, asset_id: v })} optional />}
           <Field label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} hint="z. B. Web-Oberfläche" required />
           <Field label="Benutzername" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" />
           <Field label="Adresse" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} hint="https://… oder ssh://…" />
           <Field label="Ablageort" value={form.storage_location} onChange={(e) => setForm({ ...form, storage_location: e.target.value })} hint="z. B. Vaultwarden › Homelab › OPNsense" />
+          <Field
+            label="Passwort"
+            type="password"
+            autoComplete="new-password"
+            value={form.password}
+            onChange={(e) => setForm({ ...form, password: e.target.value })}
+            hint={editing?.has_password ? "Hinterlegt – leer lassen, um es zu behalten" : "Optional, wird verschlüsselt gespeichert"}
+          />
           <TextArea label="Notizen" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          {editing?.has_password && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="h-4 w-4" checked={form.remove_password} onChange={(e) => setForm({ ...form, remove_password: e.target.checked })} />
+              Hinterlegtes Passwort entfernen
+            </label>
+          )}
           <div className="flex items-end gap-2">
             <Button type="submit" disabled={!form.name.trim()}>Speichern</Button>
             <Button variant="secondary" onClick={() => { setForm(null); setEditing(null); }}>Abbrechen</Button>
@@ -260,15 +315,23 @@ export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolea
               {r.username && <DetailRow label="Benutzer"><span className="font-mono">{r.username}</span></DetailRow>}
               {r.url && <DetailRow label="Adresse"><Url url={r.url} /></DetailRow>}
               {r.storage_location && <DetailRow label="Ablageort">{r.storage_location}</DetailRow>}
+              {r.has_password && (
+                <DetailRow label="Passwort">
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <span className="font-mono tracking-widest text-slate-500">••••••••</span>
+                    {canReveal ? <CopyPassword refId={r.id} name={r.name} /> : <Badge>verschlüsselt hinterlegt</Badge>}
+                  </span>
+                </DetailRow>
+              )}
               {r.notes && <DetailRow label="Notizen"><span className="whitespace-pre-wrap">{r.notes}</span></DetailRow>}
             </dl>
             {admin && (
               <div className="flex gap-1">
-                <Button variant="ghost" className="min-h-8 px-2" onClick={() => {
+                <Button variant="ghost" size="sm" onClick={() => {
                   setEditing(r);
-                  setForm({ asset_id: r.asset?.id ?? "", name: r.name, username: r.username ?? "", url: r.url ?? "", storage_location: r.storage_location ?? "", notes: r.notes ?? "" });
+                  setForm({ asset_id: r.asset?.id ?? "", name: r.name, username: r.username ?? "", url: r.url ?? "", storage_location: r.storage_location ?? "", notes: r.notes ?? "", password: "", remove_password: false });
                 }}>Bearbeiten</Button>
-                <Button variant="ghost" className="min-h-8 px-2" onClick={async () => {
+                <Button variant="ghost" size="sm" onClick={async () => {
                   if (!window.confirm(`Zugang ${r.name} entfernen?`)) return;
                   try { await api.delete(`/access-refs/${r.id}`); await refresh(); } catch (err) { setError(errorMessage(err)); }
                 }}>Entfernen</Button>

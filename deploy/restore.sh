@@ -164,7 +164,7 @@ if ((RESTORE_CONFIG)) && [[ -f "${STAGE}/config/nexora.toml" ]]; then
 fi
 if [[ -d "${STAGE}/reports" ]]; then
   log "PDF-Berichte einspielen"
-  install -d -m 2750 "${DATA_DIR}/reports"
+  install -d -m 2770 "${DATA_DIR}/reports"
   cp -a "${STAGE}/reports/." "${DATA_DIR}/reports/"
   if [[ -z "$ROOT" ]]; then
     chown -R "${WORKER_USER}:${SERVICE_USER}" "${DATA_DIR}/reports"

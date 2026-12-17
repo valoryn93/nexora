@@ -389,8 +389,8 @@ create_user_and_dirs() {
   install -d -o root -g "$SECRETS_GROUP" -m 0750 "$SECRETS_DIR"
   # 0711: der Worker darf hindurch (zu den Berichten), aber nichts auflisten
   install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0711 "$DATA_DIR"
-  # Berichte: der Worker schreibt, die API (Gruppe) liest und liefert aus
-  install -d -o "$WORKER_USER" -g "$SERVICE_USER" -m 2750 "${DATA_DIR}/reports"
+  # 2770: Worker schreibt, die API (Gruppe) liest und darf Berichte löschen
+  install -d -o "$WORKER_USER" -g "$SERVICE_USER" -m 2770 "${DATA_DIR}/reports"
   install -d -o root -g root -m 0700 /var/backups/nexora
 }
 

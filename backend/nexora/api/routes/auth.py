@@ -39,6 +39,7 @@ def _me(user: User) -> MeOut:
         role=user.role,
         must_change_password=user.must_change_password,
         totp_enabled=user.totp_enabled,
+        can_reveal_secrets=user.can_reveal_secrets,
     )
 
 

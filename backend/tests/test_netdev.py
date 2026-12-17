@@ -270,7 +270,8 @@ async def test_opnsense_flow_networks_and_clients(
     camera = (await admin.get(f"{API}/assets/{results[0]['asset_id']}")).json()
     assert camera["asset"]["name"] == "pi-kamera" and camera["asset"]["asset_type"] == "iot"
     assert camera["interfaces"][0]["mac"] == "dc:a6:32:aa:bb:cc"
-    assert camera["network"]["primary_address"] == "192.168.20.56/32"
+    assert camera["network"]["primary_address"] == "192.168.20.56"
+    assert camera["network"]["subnet_mask"] == "255.255.255.0"
     assert camera["network"]["subnet"] == "192.168.20.0/24"
     assert camera["network"]["gateway"] == "192.168.20.1"
 

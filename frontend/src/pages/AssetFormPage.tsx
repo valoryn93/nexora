@@ -97,7 +97,7 @@ function AssetForm({ initial, existing }: { initial: FormState; existing: Asset 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4" aria-label="Asset bearbeiten">
       {error && <Alert>{error}</Alert>}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 items-end">
         <Field label="Name" required maxLength={100} value={form.name} onChange={(e) => set("name", e.target.value)} />
         <Select label="Typ" value={form.asset_type} onChange={(e) => set("asset_type", e.target.value as AssetType)}>
           {Object.entries(ASSET_TYPE_LABEL).map(([v, l]) => (

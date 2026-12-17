@@ -119,6 +119,7 @@ async def summary(request: Request, _: UserPrincipal, db: Db) -> InventorySummar
     networks = int((await db.execute(select(func.count()).select_from(Network))).scalar_one())
     return InventorySummaryOut(
         assets_by_type=await assets.counts_by_type(db),
+        os_counts=await assets.os_counts(db),
         networks=networks,
         workers_online=len(workers),
         failed_jobs_24h=await _failed_last_day(db),

@@ -40,6 +40,7 @@ async def create_user(
         username=body.username,
         display_name=body.display_name,
         role=body.role,
+        can_reveal_secrets=body.can_reveal_secrets,
         actor=principal.user,
         client=client,
     )

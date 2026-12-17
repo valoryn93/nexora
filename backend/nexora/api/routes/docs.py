@@ -6,15 +6,22 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Header, Response, status
+from fastapi import APIRouter, Header, Request, Response, status
 from pydantic import BaseModel, Field, StringConstraints
 
 from nexora.api.deps import AdminPrincipal, Db, UserPrincipal, parse_if_match
 from nexora.api.schemas import Input
 from nexora.db.models import AccessRef, Asset, Service
 from nexora.services import docs, warnings
+from nexora.services.secrets import SecretStore
 
 router = APIRouter(tags=["docs"])
+
+
+def _store(request: Request) -> SecretStore:
+    store: SecretStore = request.app.state.secret_store
+    return store
+
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Url = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
@@ -164,6 +171,9 @@ async def delete_service(service_id: uuid.UUID, principal: AdminPrincipal, db: D
 # ------------------------------------------------------------------ Zugangsreferenzen
 
 
+Password = Annotated[str, StringConstraints(min_length=1, max_length=1000)]
+
+
 class AccessIn(Input):
     asset_id: uuid.UUID | None = None
     name: Name
@@ -171,6 +181,8 @@ class AccessIn(Input):
     url: Url | None = None
     storage_location: Short | None = None
     notes: Long | None = None
+    # Wird verschlüsselt gespeichert und nie zurückgegeben
+    password: Password | None = None
 
 
 class AccessUpdateIn(Input):
@@ -180,6 +192,8 @@ class AccessUpdateIn(Input):
     url: Url | None = None
     storage_location: Short | None = None
     notes: Long | None = None
+    password: Password | None = None
+    remove_password: bool = False
 
 
 class AccessOut(BaseModel):
@@ -190,6 +204,7 @@ class AccessOut(BaseModel):
     url: str | None
     storage_location: str | None
     notes: str | None
+    has_password: bool
     version: int
 
     @classmethod
@@ -204,6 +219,7 @@ class AccessOut(BaseModel):
             url=ref.url,
             storage_location=ref.storage_location,
             notes=ref.notes,
+            has_password=ref.password_secret_id is not None,
             version=ref.version,
         )
 
@@ -221,8 +237,10 @@ async def list_access(
 
 
 @router.post("/access-refs", response_model=AccessOut, status_code=status.HTTP_201_CREATED)
-async def create_access(body: AccessIn, principal: AdminPrincipal, db: Db) -> AccessOut:
-    ref = await docs.create_access(db, body.model_dump(), principal.user)
+async def create_access(
+    body: AccessIn, principal: AdminPrincipal, db: Db, request: Request
+) -> AccessOut:
+    ref = await docs.create_access(db, body.model_dump(), principal.user, _store(request))
     return await _access_out(db, ref)
 
 
@@ -232,6 +250,7 @@ async def update_access(
     body: AccessUpdateIn,
     principal: AdminPrincipal,
     db: Db,
+    request: Request,
     if_match: Annotated[str | None, Header()] = None,
 ) -> AccessOut:
     expected = parse_if_match(if_match)
@@ -241,14 +260,33 @@ async def update_access(
         body.model_dump(exclude_unset=True),
         expected_version=expected,
         actor=principal.user,
+        store=_store(request),
     )
     return await _access_out(db, ref)
 
 
 @router.delete("/access-refs/{ref_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_access(ref_id: uuid.UUID, principal: AdminPrincipal, db: Db) -> Response:
-    await docs.delete_access(db, await docs.get_access(db, ref_id), principal.user)
+async def delete_access(
+    ref_id: uuid.UUID, principal: AdminPrincipal, db: Db, request: Request
+) -> Response:
+    await docs.delete_access(db, await docs.get_access(db, ref_id), principal.user, _store(request))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class RevealOut(BaseModel):
+    password: str
+
+
+@router.post("/access-refs/{ref_id}/reveal", response_model=RevealOut)
+async def reveal_password(
+    ref_id: uuid.UUID, principal: UserPrincipal, db: Db, request: Request, response: Response
+) -> RevealOut:
+    """Passwort für die Zwischenablage abrufen (nur mit dem Recht „Passwörter abrufen“)."""
+    password = await docs.reveal_password(
+        db, await docs.get_access(db, ref_id), principal.user, _store(request)
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return RevealOut(password=password)
 
 
 # ------------------------------------------------------------------ Hinweise

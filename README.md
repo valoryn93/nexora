@@ -6,7 +6,7 @@ und in einer späteren Ausbaustufe Wartung und Updates steuert.
 **Stand:** Version 1.0.0 – Dokumentationsplattform vollständig (Phasen 0–10).
 Nexora erfasst Proxmox VE, PBS, OPNsense, Home Assistant, Debian-Systeme (SSH) und
 Netzwerkgeräte (SNMP, LLDP, MAC-Tabellen), scannt private Netze, zeichnet die
-Topologie, führt Dokumentation, Dienste und Zugangsverweise (ohne Passwörter) je Asset,
+Topologie, führt Dokumentation, Dienste und Zugänge (Passwörter verschlüsselt) je Asset,
 weist auf Risiken hin (Sicherungen, Updates, Dienste) und erzeugt PDF-Berichte.
 Die vollständige Dokumentation liegt als PDF unter `docs/Nexora-Dokumentation.pdf`.
 

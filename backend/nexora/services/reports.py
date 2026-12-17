@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexora.core import clock
 from nexora.core.config import ReportSettings
-from nexora.core.errors import ConflictError, NotFoundError
+from nexora.core.errors import ConflictError, NotFoundError, ServiceUnavailableError
 from nexora.db.models import Asset, Job, Report, User
 from nexora.jobs import queue
 from nexora.services import audit
@@ -91,6 +91,14 @@ async def delete_report(
     db: AsyncSession, settings: ReportSettings, report: Report, actor: User
 ) -> None:
     path = path_of(settings, report)
+    # Zuerst die Datei: scheitert das (Rechte), bleibt der Eintrag bestehen
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        raise ServiceUnavailableError(
+            f"Die Berichtsdatei konnte nicht gelöscht werden ({exc.strerror}). Die Gruppe "
+            "nexora-api braucht Schreibrecht auf /var/lib/nexora/reports (Modus 2770)."
+        ) from None
     await audit.record(
         db,
         "report.deleted",
@@ -101,7 +109,6 @@ async def delete_report(
     )
     await db.delete(report)
     await db.flush()
-    path.unlink(missing_ok=True)
 
 
 async def apply_retention(db: AsyncSession, settings: ReportSettings) -> int:

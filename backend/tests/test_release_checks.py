@@ -239,3 +239,45 @@ async def test_load(app: FastAPI, load_settings: Settings) -> None:
         f"\nAntwortzeiten: { {k: round(v, 3) for k, v in timings.items()} }, "
         f"Bericht mit 302 Assets: {duration:.1f} s"
     )
+
+
+def test_os_label() -> None:
+    from nexora.services.assets import os_label
+
+    assert (
+        os_label(AssetType.LXC, {"system.os_name": "Debian GNU/Linux 13 (trixie)"}) == "Debian 13"
+    )
+    assert os_label(AssetType.VM, {"os.type": "win11"}) == "Windows"
+    assert os_label(AssetType.VM, {"os.type": "l26"}) == "Linux"
+    assert os_label(AssetType.LXC, {"os.type": "alpine"}) == "Alpine Linux"
+    assert os_label(AssetType.PVE_NODE, {}) == "Proxmox VE"
+    assert os_label(AssetType.FIREWALL, {"opnsense.version": "25.7"}) == "OPNsense"
+    assert os_label(AssetType.SWITCH, {}) == "Netzwerk-Firmware"
+    assert os_label(AssetType.PRINTER, {}) == "Drucker-Firmware"
+    assert os_label(AssetType.SERVER, {}) == "Unbekannt"
+
+
+async def test_summary_counts_operating_systems(app: FastAPI) -> None:
+    from nexora.db.models import AssetFact, RecordSource
+
+    await make_user(app, "leser", Role.READONLY)
+    async with app.state.session_factory() as db:
+        for name, facts in (
+            ("a", {"system.os_name": "Debian GNU/Linux 13 (trixie)"}),
+            ("b", {"system.os_name": "Debian GNU/Linux 13 (trixie)"}),
+            ("c", {"os.type": "win10"}),
+        ):
+            asset = Asset(name=name, asset_type=AssetType.VM)
+            db.add(asset)
+            await db.flush()
+            for key, value in facts.items():
+                db.add(
+                    AssetFact(
+                        asset_id=asset.id, key=key, value=value, source=RecordSource.DISCOVERY
+                    )
+                )
+        await db.commit()
+    async with _client(app) as reader:
+        await logged_in(reader, "leser")
+        summary = (await reader.get(f"{API}/system/summary")).json()
+    assert summary["os_counts"] == {"Debian 13": 2, "Windows": 1}
