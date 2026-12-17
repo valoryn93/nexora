@@ -28,9 +28,13 @@ def slug(value: str) -> str:
     return _SLUG.sub("-", text).strip("-")[:60] or "asset"
 
 
-def filename_for(scope: str, name: str | None, when: datetime) -> str:
+def filename_for(scope: str, name: str | None, when: datetime, detail: str = "full") -> str:
     stamp = when.strftime("%Y%m%d-%H%M%S")
-    middle = "gesamt" if scope == "all" else f"asset-{slug(name or '')}"
+    middle = (
+        ("gesamt" if detail == "full" else "kurz")
+        if scope == "all"
+        else f"asset-{slug(name or '')}"
+    )
     return f"nexora-{middle}-{stamp}-{uuid.uuid4().hex[:6]}.pdf"
 
 
@@ -44,7 +48,11 @@ def path_of(settings: ReportSettings, report: Report) -> Path:
 
 
 async def start(
-    db: AsyncSession, scope: str, asset_id: uuid.UUID | None, actor: User | None
+    db: AsyncSession,
+    scope: str,
+    asset_id: uuid.UUID | None,
+    actor: User | None,
+    detail: str = "full",
 ) -> Job:
     if scope == "asset":
         if asset_id is None or await db.get(Asset, asset_id) is None:
@@ -57,6 +65,7 @@ async def start(
         {
             "scope": scope,
             "asset_id": str(asset_id) if asset_id else None,
+            "detail": detail,
             "requested_by": str(actor.id) if actor else None,
         },
         created_by=actor.id if actor else None,
@@ -70,7 +79,11 @@ async def start(
             "report.requested",
             actor=actor,
             object_type="report",
-            details={"scope": scope, "asset_id": str(asset_id) if asset_id else None},
+            details={
+                "scope": scope,
+                "asset_id": str(asset_id) if asset_id else None,
+                "detail": detail,
+            },
         )
     return job
 
@@ -109,6 +122,24 @@ async def delete_report(
     )
     await db.delete(report)
     await db.flush()
+
+
+async def delete_many(
+    db: AsyncSession, settings: ReportSettings, ids: list[uuid.UUID], actor: User
+) -> tuple[int, list[str]]:
+    """Löscht mehrere Berichte; Fehler je Bericht werden gesammelt statt abzubrechen."""
+    deleted, errors = 0, []
+    for report_id in dict.fromkeys(ids):
+        report = await db.get(Report, report_id)
+        if report is None:
+            continue
+        try:
+            await delete_report(db, settings, report, actor)
+        except ServiceUnavailableError as exc:
+            errors.append(f"{report.title}: {exc}")
+        else:
+            deleted += 1
+    return deleted, errors
 
 
 async def apply_retention(db: AsyncSession, settings: ReportSettings) -> int:

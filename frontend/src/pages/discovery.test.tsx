@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App, { createQueryClient } from "../App";
-import { ADMIN, READER, mockApi, problem } from "../test/mockApi";
+import { ADMIN, READER, mockApi } from "../test/mockApi";
 
 function renderAt(path: string) {
   window.history.pushState({}, "", path);
@@ -67,33 +67,55 @@ describe("Discovery-Quellen", () => {
     expect(screen.queryByRole("link", { name: "Quelle hinzufügen" })).not.toBeInTheDocument();
   });
 
-  it("legt eine Quelle erst nach bestätigtem Fingerabdruck an", async () => {
+  it("führt durch den Assistenten und legt die Quelle erst nach bestätigtem Fingerabdruck an", async () => {
     const calls = mockApi({
       "GET /auth/me": { status: 200, body: ADMIN },
       "POST /discovery/probe": { status: 200, body: probe },
       "POST /discovery/sources": { status: 201, body: { ...source, id: "s2", name: "pve2" } },
+      "POST /discovery/sources/s2/run": { status: 202, body: { job_id: "j9" } },
       "GET /discovery/sources": { status: 200, body: [source] },
     });
     const user = userEvent.setup();
     renderAt("/discovery/neu");
+    // Schritt 1: Art und Adresse – „Weiter“ liest das Zertifikat
     await user.type(await screen.findByLabelText("Name"), "pve2");
     await user.type(screen.getByLabelText("Adresse"), "https://192.168.10.3");
-    await user.type(screen.getByLabelText("Token-Geheimnis"), "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0");
-    await user.click(screen.getByRole("button", { name: "Anlegen" }));
-    expect(await screen.findByText(/Zertifikat prüfen und den Fingerabdruck bestätigen/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Zertifikat prüfen" }));
+    await user.click(screen.getByRole("button", { name: "Weiter" }));
+    // Schritt 2: Zertifikat
     expect(await screen.findByText(FP)).toBeInTheDocument();
     expect(screen.getByText("nicht vertrauenswürdig")).toBeInTheDocument();
-    expect(screen.getByLabelText("Adresse")).toHaveValue("https://192.168.10.3:8006");
+    await user.click(screen.getByRole("button", { name: "Weiter" }));
+    expect(await screen.findByText(/Fingerabdruck vergleichen und bestätigen/)).toBeInTheDocument();
     await user.click(screen.getByLabelText(/stimmt mit dem Wert auf dem Server überein/));
-    await user.click(screen.getByRole("button", { name: "Anlegen" }));
+    await user.click(screen.getByRole("button", { name: "Weiter" }));
+    // Schritt 3: Token
+    expect(screen.getByLabelText("Token-ID")).toHaveValue("nexora@pve!discovery");
+    await user.type(screen.getByLabelText("Token-Geheimnis"), "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0");
+    await user.click(screen.getByRole("button", { name: "Weiter" }));
+    // Schritt 4: Zusammenfassung, anlegen und gleich abfragen
+    expect(screen.getByText("https://192.168.10.3:8006")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Anlegen und abfragen" }));
     await waitFor(() => expect(window.location.pathname).toBe("/discovery"));
+    expect(await screen.findByText(/Die erste Abfrage läuft/)).toBeInTheDocument();
     const post = calls.find((c) => c.method === "POST" && c.path === "/discovery/sources");
     expect(post?.body).toMatchObject({
       name: "pve2", kind: "pve", base_url: "https://192.168.10.3:8006", token_id: "nexora@pve!discovery",
       token_secret: "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0", tls_mode: "pinned", tls_fingerprint: FP, interval_minutes: 15,
     });
+    expect(calls.some((c) => c.path === "/discovery/sources/s2/run")).toBe(true);
+  });
+
+  it("fragt alle Quellen auf einmal ab", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /discovery/sources": { status: 200, body: [source] },
+      "POST /discovery/run-all": { status: 202, body: { job_ids: ["j1"], skipped: 1 } },
+    });
+    const user = userEvent.setup();
+    renderAt("/discovery");
+    await user.click(await screen.findByRole("button", { name: "Alle Quellen jetzt abfragen" }));
+    expect(await screen.findByText(/1 Abfrage\(n\) gestartet, 1 lief\(en\) bereits/)).toBeInTheDocument();
+    expect(calls.some((c) => c.path === "/discovery/run-all")).toBe(true);
   });
 
   it("bearbeitet ohne neues Geheimnis und mit Versionsprüfung", async () => {
@@ -117,50 +139,76 @@ describe("Discovery-Quellen", () => {
   });
 
   it("zeigt die Befehle für ein PBS-Token", async () => {
-    mockApi({ "GET /auth/me": { status: 200, body: ADMIN } });
+    mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "POST /discovery/probe": { status: 200, body: { ...probe, base_url: "https://192.168.10.4:8007" } },
+    });
     const user = userEvent.setup();
     renderAt("/discovery/neu");
     await user.selectOptions(await screen.findByLabelText("Art"), "pbs");
+    await user.type(screen.getByLabelText("Adresse"), "https://192.168.10.4");
+    await user.click(screen.getByRole("button", { name: "Weiter" }));
+    await user.click(await screen.findByLabelText(/stimmt mit dem Wert auf dem Server überein/));
+    await user.click(screen.getByRole("button", { name: "Weiter" }));
     expect(screen.getByLabelText("Token-ID")).toHaveValue("nexora@pbs!discovery");
     expect(screen.getByText(/proxmox-backup-manager user generate-token/)).toBeInTheDocument();
+    // Der Name wird aus Art und Adresse vorgeschlagen
+    await user.type(screen.getByLabelText("Token-Geheimnis"), "geheim");
+    await user.click(screen.getByRole("button", { name: "Weiter" }));
+    expect(screen.getByText("Proxmox Backup Server 192.168.10.4")).toBeInTheDocument();
   });
 });
 
 describe("Freigabeliste", () => {
-  it("übernimmt, ordnet zu und ignoriert Funde", async () => {
+  const unique = { ...candidate, id: "c2", name: "dns", external_key: "pve:pve1:lxc:106", suggested_asset: null, suggestion_reason: null, facts: { "pve.vmid": 106, "pve.node": "pve1" } };
+  const unique2 = { ...unique, id: "c3", name: "web", external_key: "pve:pve1:vm:107", asset_type: "vm", facts: { "pve.vmid": 107 } };
+
+  it("trennt eindeutige Funde von prüfbedürftigen und ordnet den Vorschlag zu", async () => {
     const calls = mockApi({
       "GET /auth/me": { status: 200, body: ADMIN },
-      "GET /discovery/candidates": { status: 200, body: [candidate, { ...candidate, id: "c2", name: "dns", external_key: "pve:pve1:lxc:106", suggested_asset: null, suggestion_reason: null }] },
+      "GET /discovery/candidates": { status: 200, body: [candidate, unique] },
       "POST /discovery/candidates/c1/link": { status: 200, body: { id: "a5", name: "PBS-Container", asset_type: "lxc" } },
-      "POST /discovery/candidates/c2/accept": problem(409, "conflict", "Dieser Fund ist bereits einem Asset zugeordnet."),
     });
     const user = userEvent.setup();
     renderAt("/discovery/freigabe");
-    const item = (await screen.findByRole("heading", { name: "pbs" })).closest("li") as HTMLElement;
-    expect(within(item).getByText(/gleiche MAC-Adresse/)).toBeInTheDocument();
+    const review = (await screen.findByRole("heading", { name: "Bitte prüfen (1)" })).closest("section") as HTMLElement;
+    expect(within(review).getByText(/gleiche MAC-Adresse/)).toBeInTheDocument();
     // Container-ID statt des internen Schlüssels
-    expect(within(item).getByText("Container-ID")).toBeInTheDocument();
-    expect(within(item).getByText("105")).toBeInTheDocument();
-    expect(within(item).queryByText("pve:pve1:lxc:105")).not.toBeInTheDocument();
-    await user.click(within(item).getByRole("button", { name: "Vorhandenem Asset zuordnen" }));
-    expect(within(item).getByLabelText("Zuordnen zu")).toHaveValue("a5");
-    await user.click(within(item).getByRole("button", { name: "Zuordnen" }));
-    expect(await screen.findByText("„pbs“ zugeordnet.")).toBeInTheDocument();
+    expect(within(review).getByText(/CT 105 auf pve1/)).toBeInTheDocument();
+    expect(within(review).queryByText("pve:pve1:lxc:105")).not.toBeInTheDocument();
+    await user.click(within(review).getByRole("button", { name: "PBS-Container zuordnen" }));
+    expect(await screen.findByText("„pbs“ PBS-Container zugeordnet.")).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/discovery/candidates/c1/link")?.body).toEqual({ asset_id: "a5" });
 
-    const other = screen.getByRole("heading", { name: "dns" }).closest("li") as HTMLElement;
-    await user.click(within(other).getByRole("button", { name: "Als neues Asset übernehmen" }));
-    expect(await screen.findByText(/bereits einem Asset zugeordnet/)).toBeInTheDocument();
+    const safe = screen.getByRole("heading", { name: "Eindeutige Funde (1)" }).closest("section") as HTMLElement;
+    expect(within(safe).getByRole("checkbox", { name: "dns auswählen" })).toBeChecked();
+  });
+
+  it("übernimmt alle eindeutigen Funde nach Bestätigung", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /discovery/candidates": { status: 200, body: [candidate, unique, unique2] },
+      "POST /discovery/candidates/bulk": { status: 200, body: [{ id: "c2", ok: true, name: "dns", error: null }, { id: "c3", ok: true, name: "web", error: null }] },
+    });
+    const user = userEvent.setup();
+    renderAt("/discovery/freigabe");
+    await user.click(await screen.findByRole("button", { name: "Alle eindeutigen übernehmen (2)" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Alle übernehmen" }));
+    expect(await screen.findByText("2 Fund(e) übernommen.")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/discovery/candidates/bulk")?.body).toEqual({ action: "accept", ids: ["c2", "c3"] });
   });
 
   it("zeigt Read-only keine Aktionen", async () => {
     mockApi({
       "GET /auth/me": { status: 200, body: READER },
-      "GET /discovery/candidates": { status: 200, body: [candidate] },
+      "GET /discovery/candidates": { status: 200, body: [candidate, unique] },
     });
     renderAt("/discovery/freigabe");
-    expect(await screen.findByRole("heading", { name: "pbs" })).toBeInTheDocument();
+    expect(await screen.findByText("pbs")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Als neues Asset übernehmen" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Alle eindeutigen/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 });
 

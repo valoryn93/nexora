@@ -16,8 +16,7 @@ export default function ChangePasswordPage() {
         <ThemeToggle />
       </div>
       <Alert kind="info">
-        Sie haben sich mit einem Startpasswort angemeldet. Bitte legen Sie jetzt ein eigenes
-        Passwort fest.
+        Du hast dich mit einem Startpasswort angemeldet. Lege jetzt ein eigenes Passwort fest.
       </Alert>
       <PasswordForm
         onDone={async () => {

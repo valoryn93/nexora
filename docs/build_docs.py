@@ -278,8 +278,8 @@ def facts(items: list[tuple[str, str]]) -> None:
 # ====================================================================== Inhalt
 # Testergebnisse dieses Standes (Läufe vom Erstellungstag, siehe Abschnitt 15)
 RESULTS = {
-    "backend": "440 Tests bestanden, Abdeckung 92 %",
-    "frontend": "76 Tests bestanden",
+    "backend": "447 Tests bestanden, Abdeckung 92 %",
+    "frontend": "87 Tests bestanden",
     "install": "18 Tests bestanden",
     "backup": "24 Tests bestanden",
     "update": "13 Tests bestanden",
@@ -310,7 +310,7 @@ def build() -> None:
     facts([
         ("Quellen", "6"),
         ("Asset-Typen", "15"),
-        ("automatisierte Tests", "571"),
+        ("automatisierte Tests", "589"),
         ("Testabdeckung Backend", "92 %"),
     ])
     h2("Leitlinien")
@@ -337,12 +337,19 @@ def build() -> None:
         ["SNMP v1/v2c/v3", "Systemdaten, Ports, VLANs, MAC-Tabellen, LLDP-Nachbarn"],
         ["Netzwerkscan", "TCP-Scan privater Netze bis /22, Treffer als Netzwerk-Clients"],
         ["Netzwerk-Clients", "Unbekannte Geräte aus DHCP, ARP und Scan; Übernahme als Asset"],
-        ["Topologie", "Interaktive Karte aus Host/Gast, LLDP, MAC-Tabelle, Netzen, manuellen Kanten"],
+        ["Topologie", "Interaktive Karte aus Host/Gast, LLDP, MAC-Tabelle, Netzen, manuellen Kanten; "
+                      "Filter nach Typ und VLAN, Seitenleiste mit Kurzinfo, Export als PNG"],
         ["Dokumentation", "Markdown je Asset, Dienstverzeichnis, Zugänge mit verschlüsseltem Passwort "
-                          "(Kopieren in die Zwischenablage nur mit Recht je Benutzer)"],
-        ["Übersicht", "Kennzahlen, Hinweise, Diagramme „Assets nach Typ“ und „Betriebssysteme“"],
+                          "(Kopieren in die Zwischenablage nur mit Recht je Benutzer), Zugang auf "
+                          "weitere Assets kopieren"],
+        ["Übersicht", "Kennzahlen, Hinweise, Kreisdiagramme „Assets nach Typ“, „Betriebssysteme“ "
+                      "und „Erreichbarkeit“, erste Schritte nach der Installation"],
+        ["Suche", "Globale Suche im Kopf (Taste /) über Assets, Netze, Dienste und Zugänge"],
+        ["Statusampel", "erreichbar, länger nicht gesehen (> 24 h), fehlt, unbekannt – in Liste, "
+                        "Asset und Topologie"],
         ["Hinweise", "PBS auf dem gesicherten Host, Sicherungen, Dienste, Sicherheitsupdates"],
-        ["Berichte", "PDF-Gesamtbericht (auch wöchentlich) und Bericht je Asset, Aufbewahrung"],
+        ["Berichte", "PDF-Gesamtbericht als Kurzfassung oder vollständig (auch wöchentlich), "
+                     "Bericht je Asset, Vorschau im Browser, Mehrfachlöschen, Aufbewahrung"],
         ["Verwaltung", "Benutzer (Admin, Read-only), TOTP, Sitzungen, Audit-Log, Jobs"],
         ["Betrieb", "Installer, Update mit Rollback, Sicherung und Wiederherstellung"],
     ], [42, 128])
@@ -563,36 +570,51 @@ sudo ./update.sh
     h1("12 Bedienungsanleitung")
     table([
         ["Menü", "Inhalt"],
-        ["Übersicht", "Kennzahlen, Hinweise (kritisch/Warnung), offene Freigaben, unbekannte Geräte, "
-                      "Diagramme „Assets nach Typ“ und „Betriebssysteme“"],
-        ["Inventar › Assets", "Liste mit Filtern; Detail mit Reitern Übersicht (Netzwerk: Adresse, "
-                              "Subnetzmaske, Gateway, DNS), Dokumentation, Dienste & Zugänge, System, "
-                              "Schnittstellen, Eigenschaften, Historie; Knopf „PDF-Bericht“"],
+        ["Kopfzeile", "Globale Suche (Taste /, Pfeiltasten, Eingabe öffnet den Treffer)"],
+        ["Übersicht", "Kennzahlen (Assets, Netze, Quellen, Berichte), Hinweise, offene Freigaben, "
+                      "unbekannte Geräte, Warnung bei ausgefallenem Worker, Kreisdiagramme; für "
+                      "Admins „Erste Schritte“ bis zum ersten Bericht"],
+        ["Inventar › Assets", "Tabelle mit Statusampel, IP-Adresse, Betriebssystem, Host und „zuletzt "
+                              "gesehen“; Suche und Filter wirken sofort und stehen in der Adresse. "
+                              "Detail mit Reitern Übersicht (inkl. Netzwerk und Schnittstellen), "
+                              "Dokumentation, Dienste & Zugänge, Systemdaten (System, Links, SNMP, SSH, "
+                              "alle Eigenschaften auf Wunsch), Historie; Knopf „PDF-Bericht“"],
         ["Inventar › Netze", "Netze/VLANs mit Adressbelegung"],
         ["Inventar › Topologie", "Karte im Stil eines Netzwerk-Controllers: Firewall/Router oben, "
                                  "Switches darunter, Geräte unter ihrem Switch, Gäste untereinander "
-                                 "unter dem Host; Ports und Bridge/VLAN unter dem Gerätenamen; Filter; "
-                                 "Listenansicht; manuelle Verbindungen"],
-        ["Inventar › Dienste / Zugänge", "Gesamtlisten über alle Assets; Passwort kopieren"],
+                                 "unter dem Host; Ports und Bridge/VLAN unter dem Gerätenamen; Rahmen "
+                                 "gelb/rot für länger nicht gesehen/fehlt; Klick zeigt eine Seitenleiste; "
+                                 "Filter; PNG-Export; Listenansicht; manuelle Verbindungen"],
+        ["Inventar › Dienste / Zugänge", "Gesamtlisten über alle Assets; Passwort kopieren; Zugang "
+                                         "auf weitere Assets kopieren"],
         ["Discovery › Quellen", "Reiter API-Quellen (Proxmox, PBS, OPNsense, Home Assistant), SNMP "
-                                "und Netzwerkscan"],
-        ["Discovery › Freigabe", "Funde mit Container-/VM-ID übernehmen, zuordnen, ignorieren"],
-        ["Discovery › Clients", "Geräte aus DHCP, ARP und Scan; als Asset übernehmen"],
+                                "und Netzwerkscan; „Alle Quellen jetzt abfragen“; neue Quelle per "
+                                "Assistent in vier Schritten (Adresse, Zertifikat, Token, Prüfen)"],
+        ["Discovery › Freigabe", "Eindeutige Funde vorausgewählt, mit einem Klick übernehmbar; Funde, "
+                                 "die einem Asset ähneln, gesondert mit „zuordnen“ als Vorschlag"],
+        ["Discovery › Clients", "Geräte aus DHCP, ARP und Scan; Sofortsuche; nach einem Scan nur die "
+                                "gefundenen Geräte, neue hervorgehoben; als Asset übernehmen"],
         ["Discovery › SSH", "SSH-Zugang je Asset, Hostkeys, Zeitplan"],
         ["Verwaltung › System", "Systemstatus (API, Datenbank, Worker), Programmversion, Job-Engine "
-                                "mit Zeitplänen"],
-        ["Verwaltung › Berichte", "PDF erstellen (die Seite zeigt den Fortschritt), herunterladen, löschen"],
-        ["Verwaltung › Jobs", "laufende und abgeschlossene Jobs mit Protokoll"],
+                                "mit Zeitplänen, Wartung (Sitzungen und alte Jobs entfernen)"],
+        ["Verwaltung › Berichte", "Kurzfassung oder vollständig erstellen (die Seite zeigt den "
+                                  "Fortschritt), ansehen, herunterladen, einzeln oder mehrere löschen"],
+        ["Verwaltung › Jobs", "Protokoll laufender und abgeschlossener Jobs; gestartet werden sie "
+                              "dort, wo sie gebraucht werden"],
         ["Verwaltung › Benutzer / Audit-Log", "nur Admins; Recht „Passwörter abrufen“ je Benutzer"],
         ["Mein Konto (Kopfzeile)", "Passwort, Zwei-Faktor (QR-Code), Sitzungen"],
     ], [45, 125])
     h2("Typische Abläufe")
     bullets([
-        "**Erstinventur**: Proxmox-Quelle anlegen → Freigabe › alle übernehmen → PBS und OPNsense "
-        "ergänzen → SSH für Hosts einschalten → SNMP für Switches → Scan für den Rest.",
+        "**Erstinventur**: der Karte „Erste Schritte“ auf der Übersicht folgen: Proxmox-Quelle per "
+        "Assistent anlegen (fragt gleich ab) → Freigabe › „Alle eindeutigen übernehmen“ → "
+        "PBS und OPNsense ergänzen → SSH für Hosts → SNMP für Switches → Scan für den Rest.",
         "**Gerät dokumentieren**: Asset öffnen → Dokumentation bearbeiten (Markdown) → Dienste "
-        "und Zugänge (optional mit verschlüsseltem Passwort) eintragen.",
-        "**Abnahme/Übergabe**: Verwaltung › Berichte › Gesamtbericht erstellen und herunterladen.",
+        "und Zugänge (optional mit verschlüsseltem Passwort) eintragen; gleiche Zugänge über "
+        "„Kopieren …“ auf weitere Assets übertragen.",
+        "**Gerät finden**: `/` drücken, Name, IP oder Dienst tippen, Eingabe.",
+        "**Abnahme/Übergabe**: Verwaltung › Berichte › Kurzfassung oder vollständig erstellen, "
+        "ansehen und herunterladen.",
     ])
 
     # 13 --------------------------------------------------------------
@@ -628,7 +650,13 @@ sudo ./update.sh
         "Geheimnisse: AES-256-GCM mit AAD, Master-Schlüssel getrennt, nie in Listen, Logs, "
         "Audit-Log oder Berichten; Sicherungen enthalten sie nur verschlüsselt (ohne Schlüssel).",
         "Passwörter der Zugänge: Abruf nur per POST mit CSRF-Token, nur mit dem Recht des "
-        "Benutzers, Antwort mit `Cache-Control: no-store`, jeder Abruf im Audit-Log.",
+        "Benutzers, Antwort mit `Cache-Control: no-store`, jeder Abruf im Audit-Log. Beim "
+        "Kopieren eines Zugangs auf weitere Assets (nur Admin) wird das Passwort serverseitig je "
+        "Kopie neu verschlüsselt; der Wert verlässt den Server nicht.",
+        "Globale Suche nur angemeldet, Muster werden maskiert, je Gruppe höchstens acht Treffer, "
+        "nie Passwörter.",
+        "Berichtsvorschau: nur für diese Antwort `object-src 'self'` (PDF-Betrachter des Browsers), "
+        "weiterhin `frame-ancestors 'none'` und nosniff.",
         "Quellen: Fingerabdruck wird vor dem Senden des Tokens geprüft; Adressprüfung gegen "
         "Loopback, Link-Local, Multicast; Größen- und Zeitlimits.",
         "Ausgaben: Markdown ohne HTML/Bilder, Links nur http(s); PDF-Texte maskiert.",
@@ -639,7 +667,7 @@ sudo ./update.sh
     ])
     p("Durchgeführte Prüfungen je Version: `docs/sicherheitspruefung-0.2.0.md` bis "
       "`-1.0.0.md` (ASVS-orientiert, mit Schweregrad, Maßnahme und Test). "
-      "Abhängigkeiten am 16.12.2026: pip-audit ohne bekannte Schwachstellen, npm audit 0.")
+      "Abhängigkeiten am 17.12.2026: pip-audit ohne bekannte Schwachstellen, npm audit 0.")
     h2("Restrisiken (akzeptiert bzw. vom Betreiber zu beachten)")
     bullets([
         "SNMP v2c und Home Assistant über HTTP übertragen Zugangsdaten im Klartext – v3 bzw. HTTPS nutzen.",
@@ -682,7 +710,9 @@ sudo ./update.sh
     bullets([
         "Installation auf einem echten Debian-13-LXC mit systemd und Caddy (Abnahme beim Betreiber).",
         "Anbindung der realen Proxmox-, PBS-, OPNsense-, Home-Assistant- und SNMP-Geräte des Betreibers.",
-        "Darstellung der Topologie-Karte im Browser (jsdom hat kein Canvas; getestet ist die Listenansicht).",
+        "Die Topologie-Karte (Seitenleiste, PNG-Export), die PDF-Vorschau, Desktop- und Handyansicht "
+        "(390 px) sowie das dunkle Design wurden in Chrome mit Beispieldaten von Hand geprüft, "
+        "nicht automatisiert (jsdom hat kein Canvas).",
     ])
 
     # 16 --------------------------------------------------------------
@@ -718,8 +748,12 @@ sudo ./update.sh
         "PDF-Berichte lokal mit Download; keine Ablage auf SMB/NFS (bewusste Entscheidung für 1.0).",
         "Passwörter der Zugänge werden nur in die Zwischenablage kopiert, nicht angezeigt; die "
         "Zwischenablage leert Nexora nicht selbst.",
-        "Topologie-Karte bei sehr großen Netzen (> 1 000 Knoten) unübersichtlich; Filter nutzen.",
-        "Oberflächentexte teils noch in der Sie-Form.",
+        "Topologie-Karte bei sehr großen Netzen (> 1 000 Knoten) unübersichtlich; Filter nutzen. "
+        "Der Bildexport ist nur als PNG möglich.",
+        "Die Statusampel beruht auf dem letzten Lebenszeichen aus Discovery, SSH oder SNMP; Geräte "
+        "ohne diese Quellen bleiben „unbekannt“. Ein aktiver Erreichbarkeitstest (Ping) folgt nicht.",
+        "Sehr lange Einzelwerte werden im PDF nach 1 200 Zeichen gekürzt; bei Hosts mit mehr als 40 "
+        "Gästen nennt der Steckbrief die ersten 40.",
         "Patch-Management (Updates einspielen, Neustarts) folgt in Version 2.x.",
     ])
 

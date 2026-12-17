@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from nexora.core import clock
 from nexora.core.errors import ConflictError, NotFoundError, ValidationFailed
 from nexora.db.models import (
     Asset,
@@ -23,6 +24,7 @@ from nexora.db.models import (
     User,
 )
 from nexora.services import audit
+from nexora.services.assets import health as asset_health
 
 
 async def graph(db: AsyncSession, *, include_retired: bool = False) -> dict[str, Any]:
@@ -39,6 +41,7 @@ async def graph(db: AsyncSession, *, include_retired: bool = False) -> dict[str,
     networks = {n.id: n for n in (await db.execute(select(Network))).scalars()}
 
     nodes: list[dict[str, Any]] = []
+    now = clock.utcnow()
     vlans_by_asset: dict[uuid.UUID, set[int]] = {}
     for iface in interfaces.values():
         vlans_by_asset.setdefault(iface.asset_id, set()).update(iface.vlan_ids or [])
@@ -50,6 +53,7 @@ async def graph(db: AsyncSession, *, include_retired: bool = False) -> dict[str,
                 "label": asset.name,
                 "asset_type": asset.asset_type.value,
                 "status": asset.status.value,
+                "health": asset_health(asset, now),
                 "vlans": sorted(vlans_by_asset.get(asset.id, set())),
             }
         )

@@ -23,7 +23,11 @@ export function Button({
   size = "md",
   className = "",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "md" | "sm" }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: Variant;
+  size?: "md" | "sm";
+  ref?: React.Ref<HTMLButtonElement>;
+}) {
   return (
     <button
       type="button"

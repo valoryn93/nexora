@@ -9,6 +9,7 @@ import json
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Text, and_, cast, delete, func, or_, select, update
@@ -337,6 +338,73 @@ async def os_counts(db: AsyncSession) -> dict[str, int]:
         label = os_label(asset_type, values.get(asset_id, {}))
         counts[label] = counts.get(label, 0) + 1
     return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+# Ohne Lebenszeichen (Discovery, SSH, SNMP) seit dieser Zeit gilt ein Asset als „veraltet“.
+STALE_AFTER = timedelta(hours=24)
+
+
+def health(asset: Asset, now: datetime) -> str:
+    """Statusampel: ok, stale (lange nicht gesehen), missing, inactive oder unknown."""
+    if asset.status == AssetStatus.MISSING:
+        return "missing"
+    if asset.status in (AssetStatus.INACTIVE, AssetStatus.RETIRED):
+        return "inactive"
+    if asset.last_seen_at is None:
+        return "unknown"
+    return "ok" if now - asset.last_seen_at <= STALE_AFTER else "stale"
+
+
+async def health_counts(db: AsyncSession, now: datetime) -> dict[str, int]:
+    """Anzahl Assets je Ampelstufe (ohne außer Betrieb genommene)."""
+    counts: dict[str, int] = {}
+    for asset in (
+        await db.execute(select(Asset).where(Asset.status != AssetStatus.RETIRED))
+    ).scalars():
+        key = health(asset, now)
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+async def list_extras(db: AsyncSession, rows: list[Asset]) -> dict[uuid.UUID, dict[str, Any]]:
+    """Zusatzangaben für Listen: primäre Adresse, Betriebssystem, Host (je drei Abfragen)."""
+    ids = [a.id for a in rows]
+    extras: dict[uuid.UUID, dict[str, Any]] = {
+        a.id: {"primary_address": None, "os": None, "parent_name": None} for a in rows
+    }
+    if not ids:
+        return extras
+    addresses = await db.execute(
+        select(Interface.asset_id, IpAddress.address, IpAddress.is_primary)
+        .join(IpAddress, IpAddress.interface_id == Interface.id)
+        .where(Interface.asset_id.in_(ids))
+        .order_by(IpAddress.is_primary.desc(), IpAddress.address)
+    )
+    for asset_id, address, _primary in addresses.all():
+        if extras[asset_id]["primary_address"] is None:
+            extras[asset_id]["primary_address"] = str(ipaddress.ip_interface(str(address)).ip)
+    values: dict[uuid.UUID, dict[str, Any]] = {}
+    facts = await db.execute(
+        select(AssetFact.asset_id, AssetFact.key, AssetFact.value).where(
+            AssetFact.asset_id.in_(ids), AssetFact.key.in_(_OS_KEYS)
+        )
+    )
+    for asset_id, key, value in facts.all():
+        values.setdefault(asset_id, {})[key] = value
+    parent_ids = {a.parent_id for a in rows if a.parent_id}
+    parents = (
+        dict(
+            (await db.execute(select(Asset.id, Asset.name).where(Asset.id.in_(parent_ids))))
+            .tuples()
+            .all()
+        )
+        if parent_ids
+        else {}
+    )
+    for a in rows:
+        extras[a.id]["os"] = os_label(a.asset_type, values.get(a.id, {}))
+        extras[a.id]["parent_name"] = parents.get(a.parent_id) if a.parent_id else None
+    return extras
 
 
 async def counts_by_type(db: AsyncSession) -> dict[str, int]:

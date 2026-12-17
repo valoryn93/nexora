@@ -8,6 +8,7 @@ import { ASSET_TYPE_LABEL, type AssetType } from "../api/inventory";
 import { SNMP_STATUS_LABEL, snmpTone, type SnmpProbe, type SnmpProfile, type SnmpTarget, type Suggestion } from "../api/netdev";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, DetailRow, Field, Select, formatDateTime } from "../components/ui";
+import { confirmDialog } from "../components/confirm";
 
 type ProfileForm = {
   name: string;
@@ -76,7 +77,7 @@ function ProfilesCard({ admin }: { admin: boolean }) {
   };
 
   const remove = async (p: SnmpProfile) => {
-    if (!window.confirm(`Profil „${p.name}“ löschen?`)) return;
+    if (!(await confirmDialog({ title: `Profil „${p.name}“ löschen?`, confirmLabel: "Löschen", danger: true }))) return;
     setError(null);
     try {
       await api.delete(`/snmp/profiles/${p.id}`);

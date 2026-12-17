@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from nexora.api.deps import AdminPrincipal, Db, UserPrincipal
 from nexora.api.schemas import Input
@@ -23,6 +23,17 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 class ReportIn(Input):
     scope: Literal["all", "asset"] = "all"
     asset_id: uuid.UUID | None = None
+    # Kurzfassung: Überblick und Inventartabelle; vollständig: zusätzlich je Asset ein Steckbrief
+    detail: Literal["compact", "full"] = "full"
+
+
+class BulkDeleteIn(Input):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
+class BulkDeleteOut(BaseModel):
+    deleted: int
+    errors: list[str]
 
 
 class ReportOut(BaseModel):
@@ -63,23 +74,44 @@ async def list_reports(_: UserPrincipal, db: Db) -> list[ReportOut]:
 
 @router.post("", response_model=JobRef, status_code=status.HTTP_202_ACCEPTED)
 async def create_report(body: ReportIn, principal: AdminPrincipal, db: Db) -> JobRef:
-    job = await reports.start(db, body.scope, body.asset_id, principal.user)
+    job = await reports.start(db, body.scope, body.asset_id, principal.user, body.detail)
     return JobRef(job_id=job.id)
+
+
+@router.post("/bulk-delete", response_model=BulkDeleteOut)
+async def bulk_delete(
+    body: BulkDeleteIn, principal: AdminPrincipal, db: Db, request: Request
+) -> BulkDeleteOut:
+    deleted, errors = await reports.delete_many(
+        db, _settings(request).reports, body.ids, principal.user
+    )
+    return BulkDeleteOut(deleted=deleted, errors=errors)
 
 
 @router.get("/{report_id}/download")
 async def download(
-    report_id: uuid.UUID, _: UserPrincipal, db: Db, request: Request
+    report_id: uuid.UUID,
+    _: UserPrincipal,
+    db: Db,
+    request: Request,
+    inline: bool = False,
 ) -> FileResponse:
     report = await reports.get_report(db, report_id)
     path = reports.path_of(_settings(request).reports, report)
     if not path.is_file():
         raise NotFoundError("Die Berichtsdatei fehlt (gelöscht oder Verzeichnis geändert).")
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    if inline:
+        # Vorschau im Browser: der PDF-Betrachter des Browsers braucht object-src.
+        headers["Content-Security-Policy"] = (
+            "default-src 'none'; object-src 'self'; frame-ancestors 'none'"
+        )
     return FileResponse(
         path,
         media_type="application/pdf",
         filename=report.filename,
-        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        content_disposition_type="inline" if inline else "attachment",
+        headers=headers,
     )
 
 

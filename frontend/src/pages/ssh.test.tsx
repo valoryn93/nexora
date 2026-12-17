@@ -71,7 +71,6 @@ describe("SSH-Seite", () => {
   });
 
   it("schaltet mehrere Ziele ein und bestätigt Hostkeys gesammelt", async () => {
-    vi.stubGlobal("confirm", () => true);
     const calls = mockApi({
       "GET /auth/me": { status: 200, body: ADMIN },
       "GET /ssh/identity": { status: 200, body: identity },
@@ -100,6 +99,9 @@ describe("SSH-Seite", () => {
     expect(screen.queryByText("web01")).not.toBeInTheDocument();
     await user.click(screen.getByLabelText("pbs auswählen"));
     await user.click(screen.getByRole("button", { name: "Hostkeys bestätigen" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("pbs: SHA256:neu")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Bestätigen" }));
     expect(await screen.findByText("1 Hostkey(s) bestätigt.")).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/ssh/hostkeys/confirm")?.body).toEqual({ items: [{ asset_id: "a3", fingerprint: "SHA256:neu" }] });
   });
@@ -146,7 +148,7 @@ describe("Asset: Netzwerk und System", () => {
     });
     const user = userEvent.setup();
     renderAt("/assets/a1");
-    await user.click(await screen.findByRole("tab", { name: "System" }));
+    await user.click(await screen.findByRole("tab", { name: "Systemdaten" }));
     expect(screen.getByText("Debian GNU/Linux 13 (trixie)")).toBeInTheDocument();
     expect(screen.getByText("2 Sicherheit")).toBeInTheDocument();
     expect(screen.getByText(/Fehlgeschlagene Dienste: backup.service/)).toBeInTheDocument();
@@ -167,11 +169,12 @@ describe("Asset: Netzwerk und System", () => {
     });
     const user = userEvent.setup();
     renderAt("/assets/a1");
-    await user.click(await screen.findByRole("tab", { name: "Schnittstellen" }));
     await screen.findByLabelText("IP-Adresse für eth0");
-    expect(document.querySelectorAll("input[placeholder]")).toHaveLength(0);
-    await user.click(screen.getByRole("tab", { name: "Eigenschaften" }));
-    expect(document.querySelectorAll("input[placeholder]")).toHaveLength(0);
+    // Nur die globale Suche im Kopf trägt einen Platzhalter
+    expect(document.querySelectorAll("main input[placeholder]")).toHaveLength(0);
+    await user.click(screen.getByRole("tab", { name: "Systemdaten" }));
+    await user.click(screen.getByRole("button", { name: /Alle Eigenschaften anzeigen/ }));
+    expect(document.querySelectorAll("main input[placeholder]")).toHaveLength(0);
   });
 });
 
@@ -182,8 +185,7 @@ describe("Freigabeliste: Mehrfachauswahl", () => {
     first_seen_at: "2026-12-16T06:00:00Z", last_seen_at: "2026-12-16T06:00:00Z",
   });
 
-  it("übernimmt ausgewählte und alle Funde", async () => {
-    vi.stubGlobal("confirm", () => true);
+  it("wählt eindeutige Funde vor und übernimmt die Auswahl", async () => {
     const calls = mockApi({
       "GET /auth/me": { status: 200, body: ADMIN },
       "GET /discovery/candidates": { status: 200, body: [candidate("c1", "eins"), candidate("c2", "zwei"), candidate("c3", "drei")] },
@@ -194,16 +196,16 @@ describe("Freigabeliste: Mehrfachauswahl", () => {
     });
     const user = userEvent.setup();
     renderAt("/discovery/freigabe");
-    await user.click(await screen.findByLabelText("eins auswählen"));
+    // Alle eindeutigen sind vorausgewählt; „drei“ abwählen
+    expect(await screen.findByRole("button", { name: "Ausgewählte übernehmen (3)" })).toBeEnabled();
+    await user.click(screen.getByLabelText("drei auswählen"));
+    await user.click(screen.getByRole("button", { name: "Ausgewählte übernehmen (2)" }));
+    expect(await screen.findByText("2 Fund(e) übernommen.")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/discovery/candidates/bulk")?.body).toEqual({ action: "accept", ids: ["c1", "c2"] });
+
+    await user.click(screen.getByRole("button", { name: "Auswahl aufheben" }));
+    await user.click(screen.getByLabelText("drei auswählen"));
     await user.click(screen.getByRole("button", { name: "Ausgewählte übernehmen (1)" }));
-    expect(await screen.findByText("1 Fund(e) übernommen.")).toBeInTheDocument();
-    expect(calls.find((c) => c.path === "/discovery/candidates/bulk")?.body).toEqual({ action: "accept", ids: ["c1"] });
-
-    await user.click(screen.getByRole("button", { name: "Alle übernehmen" }));
-    expect(await screen.findByText(/2 übernommen, 1 fehlgeschlagen: c3: Konflikt/)).toBeInTheDocument();
-    expect(calls.filter((c) => c.path === "/discovery/candidates/bulk")[1]?.body).toEqual({ action: "accept", ids: ["c1", "c2", "c3"] });
-
-    await user.click(screen.getByRole("button", { name: "Alle auswählen" }));
-    expect(screen.getByRole("button", { name: "Ausgewählte übernehmen (3)" })).toBeEnabled();
+    expect(await screen.findByText(/0 übernommen, 1 fehlgeschlagen: c3: Konflikt/)).toBeInTheDocument();
   });
 });

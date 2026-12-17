@@ -5,6 +5,7 @@ import { api, errorMessage } from "../api/client";
 import { ASSET_TYPE_LABEL, formatValue, type Network, type NetworkDetail } from "../api/inventory";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, DetailRow, Field } from "../components/ui";
+import { confirmDialog } from "../components/confirm";
 
 type NetworkForm = { name: string; vlan_id: string; cidr: string; gateway: string; dns: string; purpose: string };
 const EMPTY: NetworkForm = { name: "", vlan_id: "", cidr: "", gateway: "", dns: "", purpose: "" };
@@ -118,7 +119,7 @@ export function NetworkDetailPage() {
   };
 
   const remove = async () => {
-    if (!window.confirm(`Netz ${n.name} löschen? Zugeordnete Adressen bleiben erhalten.`)) return;
+    if (!(await confirmDialog({ title: `Netz ${n.name} löschen?`, message: "Zugeordnete Adressen bleiben erhalten.", confirmLabel: "Löschen", danger: true }))) return;
     try {
       await api.delete(`/networks/${n.id}`);
       await queryClient.invalidateQueries({ queryKey: ["networks"] });

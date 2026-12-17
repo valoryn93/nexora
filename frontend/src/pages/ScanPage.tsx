@@ -1,10 +1,10 @@
 import SourceTabs from "../components/SourceTabs";
 /** Netzwerkscan (TCP-Verbindungsaufbau) für private Netze. */
 import { useQuery } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, errorMessage } from "../api/client";
-import type { Network } from "../api/inventory";
+import type { JobDetail, Network } from "../api/inventory";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Button, Card, Field, Select } from "../components/ui";
 
@@ -17,6 +17,21 @@ export default function ScanPage() {
   const [cidr, setCidr] = useState("");
   const [ports, setPorts] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  // Nach dem Start bleibt die Seite stehen und zeigt den Fortschritt; danach geht es zu den Clients.
+  const job = useQuery({
+    queryKey: ["jobs", jobId],
+    queryFn: () => api.get<JobDetail>(`/jobs/${jobId}`),
+    enabled: jobId !== null,
+    refetchInterval: (q) => (q.state.data && !["queued", "running"].includes(q.state.data.job.status) ? false : 1500),
+  });
+  const current = job.data?.job;
+  useEffect(() => {
+    if (current?.status === "succeeded") {
+      const since = current.started_at ?? current.created_at;
+      navigate(`/clients?scan=${encodeURIComponent(since)}`);
+    }
+  }, [current, navigate]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -28,7 +43,7 @@ export default function ScanPage() {
     }
     try {
       const { job_id } = await api.post<{ job_id: string }>("/scan", { cidr: cidr.trim(), ports: list.length ? list : null });
-      navigate(`/jobs/${job_id}`);
+      setJobId(job_id);
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -58,8 +73,24 @@ export default function ScanPage() {
             </Select>
             <Field label="Netzbereich" value={cidr} onChange={(e) => setCidr(e.target.value)} hint="CIDR, höchstens /22" required />
             <Field label="Ports" value={ports} onChange={(e) => setPorts(e.target.value)} hint={`Leer = Standard: ${DEFAULT_PORTS}`} />
-            <div className="flex items-end"><Button type="submit" disabled={!cidr.trim()}>Scan starten</Button></div>
+            <div className="flex items-end"><Button type="submit" disabled={!cidr.trim() || (current !== undefined && ["queued", "running"].includes(current.status))}>Scan starten</Button></div>
           </form>
+          {current && (
+            <div className="mt-4" aria-live="polite">
+              {["queued", "running"].includes(current.status) && (
+                <Alert kind="info">
+                  Scan läuft ({current.progress} %). Danach geht es automatisch zu den gefundenen Geräten.
+                  <progress className="mt-2 block h-2 w-full" max={100} value={current.progress} />
+                </Alert>
+              )}
+              {["failed", "cancelled", "interrupted"].includes(current.status) && (
+                <Alert>
+                  Der Scan ist nicht durchgelaufen{current.error ? `: ${current.error}` : "."}{" "}
+                  <Link to={`/jobs/${current.id}`} className="underline">Protokoll ansehen</Link>
+                </Alert>
+              )}
+            </div>
+          )}
         </Card>
       )}
     </>

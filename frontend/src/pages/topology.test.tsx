@@ -98,7 +98,7 @@ describe("Topologie", () => {
     expect(await within(scope as HTMLElement).findByText("vmbr0 · VLAN 10")).toBeInTheDocument();
     expect(screen.getByText("Gi1/0/1 ↔ enp1s0")).toBeInTheDocument();
     expect(screen.queryByText("192.168.10.40")).not.toBeInTheDocument();
-    expect(screen.getByText("3 Knoten, 2 Verbindungen. Ein Klick auf einen Knoten öffnet das Asset.")).toBeInTheDocument();
+    expect(screen.getByText("3 Knoten, 2 Verbindungen. Ein Klick auf einen Knoten zeigt Details.")).toBeInTheDocument();
 
     await user.click(screen.getByLabelText("LLDP"));
     expect(screen.queryByText("Gi1/0/1 ↔ enp1s0")).not.toBeInTheDocument();
@@ -152,6 +152,34 @@ describe("Netzwerkscan", () => {
     await waitFor(() =>
       expect(calls.find((c) => c.method === "POST")?.body).toEqual({ cidr: "192.168.10.0/24", ports: [22, 80, 443] }),
     );
+  });
+
+  it("bleibt während des Scans auf der Seite und springt danach zu den neuen Geräten", async () => {
+    let polls = 0;
+    const job = { id: "j2", kind: "scan.network", label: "Netzwerkscan", progress: 40, error: null, result: null, created_at: "2026-12-17T10:00:00Z", started_at: "2026-12-17T10:00:00Z" };
+    mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /networks": { status: 200, body: [] },
+      "POST /scan": { status: 202, body: { job_id: "j2" } },
+      "GET /jobs/j2": () => ({ status: 200, body: { job: { ...job, status: ++polls > 1 ? "succeeded" : "running" }, logs: [] } }),
+      "GET /network-clients": {
+        status: 200,
+        body: [
+          { id: "c1", mac: null, address: "192.168.10.77", hostname: "neues-geraet", vendor: null, interface: null, seen_via: "scan", open_ports: [22], asset_id: null, ignored: false, first_seen_at: "2026-12-17T10:00:30Z", last_seen_at: "2026-12-17T10:00:30Z" },
+          { id: "c2", mac: null, address: "192.168.10.5", hostname: "alt", vendor: null, interface: null, seen_via: "arp", open_ports: [], asset_id: null, ignored: false, first_seen_at: "2026-12-01T10:00:00Z", last_seen_at: "2026-12-17T10:00:40Z" },
+          { id: "c3", mac: null, address: "192.168.10.9", hostname: "weg", vendor: null, interface: null, seen_via: "arp", open_ports: [], asset_id: null, ignored: false, first_seen_at: "2026-12-01T10:00:00Z", last_seen_at: "2026-12-02T10:00:00Z" },
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/scan");
+    await user.type(await screen.findByLabelText("Netzbereich"), "192.168.10.0/24");
+    await user.click(screen.getByRole("button", { name: "Scan starten" }));
+    expect(await screen.findByText(/Scan läuft \(40 %\)/)).toBeInTheDocument();
+    await waitFor(() => expect(window.location.pathname).toBe("/clients"), { timeout: 5000 });
+    expect(await screen.findByText(/2 Gerät\(e\) erreichbar, davon 1 neu/)).toBeInTheDocument();
+    expect(screen.getByText("neues-geraet").closest("li")).toHaveTextContent("neu");
+    expect(screen.queryByText("weg")).not.toBeInTheDocument();
   });
 
   it("zeigt Read-only nur den Hinweis", async () => {

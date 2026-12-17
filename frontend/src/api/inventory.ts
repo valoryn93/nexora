@@ -1,3 +1,4 @@
+import type { Health } from "../components/StatusDot";
 /** Typen und Beschriftungen für Bestand und Jobs. */
 
 export type AssetType =
@@ -77,7 +78,14 @@ export type Asset = {
 };
 
 export type AssetRef = { id: string; name: string; asset_type: AssetType };
-export type AssetPage = { items: Asset[]; next_cursor: string | null };
+/** Eintrag der Assetliste mit Zusatzangaben für die Tabelle. */
+export type AssetListItem = Asset & {
+  primary_address?: string | null;
+  os?: string | null;
+  parent_name?: string | null;
+  health?: Health;
+};
+export type AssetPage = { items: AssetListItem[]; next_cursor: string | null };
 
 export type Interface = {
   id: string;
@@ -210,6 +218,9 @@ export type SystemStatus = {
 
 export type Summary = {
   os_counts?: Record<string, number>;
+  health_counts?: Partial<Record<Health, number>>;
+  sources?: number;
+  reports?: number;
   assets_by_type: Partial<Record<AssetType, number>>;
   networks: number;
   workers_online: number;

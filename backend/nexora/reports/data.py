@@ -110,6 +110,7 @@ class AssetSection:
     access: list[tuple[str, str]]
     doc: str | None
     children: list[str] = field(default_factory=list)
+    os: str = "Unbekannt"
 
 
 @dataclass
@@ -121,6 +122,7 @@ class ReportData:
     edges: list[tuple[str, str, str]] = field(default_factory=list)
     counts: list[tuple[str, int]] = field(default_factory=list)
     general_access: list[tuple[str, str]] = field(default_factory=list)
+    os_counts: list[tuple[str, int]] = field(default_factory=list)
 
 
 def _access_line(ref: AccessRef) -> tuple[str, str]:
@@ -218,6 +220,7 @@ async def _section(
         access=[_access_line(r) for r in access],
         doc=doc.content if doc and doc.content.strip() else None,
         children=children,
+        os=asset_service.os_label(asset.asset_type, {f.key: f.value for f in facts}),
     )
 
 
@@ -249,6 +252,9 @@ async def collect(db: AsyncSession, asset_id: uuid.UUID | None = None) -> Report
         ),
     )
     sections = [await _section(db, a, names, sorted(children.get(a.id, []))) for a in ordered]
+    os_counts: dict[str, int] = {}
+    for section in sections:
+        os_counts[section.os] = os_counts.get(section.os, 0) + 1
     counts: dict[str, int] = {}
     for a in all_assets:
         label = TYPE_LABEL.get(a.asset_type.value, a.asset_type.value)
@@ -292,4 +298,5 @@ async def collect(db: AsyncSession, asset_id: uuid.UUID | None = None) -> Report
         edges=sorted(edges),
         counts=sorted(counts.items(), key=lambda x: -x[1]),
         general_access=general,
+        os_counts=sorted(os_counts.items(), key=lambda x: (-x[1], x[0])),
     )

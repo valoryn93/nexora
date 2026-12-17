@@ -13,6 +13,7 @@ from nexora.api.schemas_inventory import (
     AddressOut,
     AssetCreateIn,
     AssetDetailOut,
+    AssetListItem,
     AssetOut,
     AssetPage,
     AssetRef,
@@ -26,6 +27,7 @@ from nexora.api.schemas_inventory import (
     InterfaceUpdateIn,
     NetworkSummaryOut,
 )
+from nexora.core import clock
 from nexora.db.models import Asset, AssetStatus, AssetType
 from nexora.services import assets
 
@@ -73,7 +75,15 @@ async def list_assets(
         tag=tag.lower() if tag else None,
     )
     rows, next_cursor = await assets.list_assets(db, flt, limit=limit, cursor=cursor)
-    return AssetPage(items=[AssetOut.of(a) for a in rows], next_cursor=next_cursor)
+    extras = await assets.list_extras(db, rows)
+    now = clock.utcnow()
+    items = [
+        AssetListItem.model_validate(
+            AssetOut.of(a).model_dump() | extras[a.id] | {"health": assets.health(a, now)}
+        )
+        for a in rows
+    ]
+    return AssetPage(items=items, next_cursor=next_cursor)
 
 
 @router.post("/assets", response_model=AssetDetailOut, status_code=status.HTTP_201_CREATED)

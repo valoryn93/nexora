@@ -273,6 +273,25 @@ async def delete_access(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+class AccessCopyIn(Input):
+    asset_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+
+
+class AccessCopyOut(BaseModel):
+    created: int
+
+
+@router.post("/access-refs/{ref_id}/copy", response_model=AccessCopyOut)
+async def copy_access(
+    ref_id: uuid.UUID, body: AccessCopyIn, principal: AdminPrincipal, db: Db, request: Request
+) -> AccessCopyOut:
+    """Zugang (samt verschlüsseltem Passwort) bei weiteren Assets anlegen."""
+    created = await docs.copy_access(
+        db, await docs.get_access(db, ref_id), body.asset_ids, principal.user, _store(request)
+    )
+    return AccessCopyOut(created=len(created))
+
+
 class RevealOut(BaseModel):
     password: str
 

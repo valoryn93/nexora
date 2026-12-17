@@ -22,6 +22,7 @@ class ReportPayload(BaseModel):
 
     scope: Literal["all", "asset"] = "all"
     asset_id: uuid.UUID | None = None
+    detail: Literal["compact", "full"] = "full"
     requested_by: uuid.UUID | None = None
 
 
@@ -47,7 +48,10 @@ async def _generate(ctx: JobContext, payload: ReportPayload) -> dict[str, Any]:
             raise JobFailed(str(exc)) from None
     await ctx.progress(30)
     now = clock.utcnow()
-    filename = report_service.filename_for(payload.scope, name, now)
+    compact = payload.scope == "all" and payload.detail == "compact"
+    if compact:
+        content.title = f"{content.title} – Kurzfassung"
+    filename = report_service.filename_for(payload.scope, name, now, payload.detail)
     tmp = directory / f".{filename}.part"
     await ctx.log(f"Erstelle {content.title} mit {len(content.assets)} Asset(s) …")
     try:
@@ -56,7 +60,7 @@ async def _generate(ctx: JobContext, payload: ReportPayload) -> dict[str, Any]:
             content,
             tmp,
             generated_at=now.astimezone(),
-            detailed=payload.scope == "asset",
+            compact=compact,
         )
         size = report_service.finalize(directory, tmp, filename)
     except OSError as exc:

@@ -4,6 +4,8 @@ import { api, errorMessage } from "../api/client";
 import { fetchHealth } from "../api/health";
 import type { Summary, SystemStatus } from "../api/inventory";
 import { useAuth } from "../auth/AuthContext";
+import { Link } from "react-router";
+import { useStartJob } from "../components/hooks";
 import { Alert, Badge, Button, Card, DetailRow, formatDateTime } from "../components/ui";
 
 function StatusRow({ label, ok, text }: { label: string; ok: boolean; text: string }) {
@@ -40,7 +42,7 @@ function SystemCard() {
     <Card title="Job-Engine">
       {s.workers.length === 0 && (
         <div className="mb-3">
-          <Alert>Kein Worker aktiv – Jobs werden nicht ausgeführt. Bitte Dienst nexora-worker prüfen.</Alert>
+          <Alert>Kein Worker aktiv – Jobs werden nicht ausgeführt. Prüfe den Dienst nexora-worker (systemctl status nexora-worker).</Alert>
         </div>
       )}
       <dl className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
@@ -61,6 +63,27 @@ function SystemCard() {
           </li>
         ))}
       </ul>
+    </Card>
+  );
+}
+
+/** Wartungsaufgaben, die früher unter „Jobs“ gestartet wurden. */
+function MaintenanceCard() {
+  const job = useStartJob();
+  return (
+    <Card title="Wartung">
+      <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">
+        Beides läuft auch automatisch nach Zeitplan; hier kannst du es sofort anstoßen.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" onClick={() => job.start("maintenance.purge_sessions", "Abgelaufene Sitzungen werden entfernt.")}>
+          Abgelaufene Sitzungen entfernen
+        </Button>
+        <Button variant="secondary" onClick={() => job.start("maintenance.purge_jobs", "Alte Jobs werden entfernt.")}>
+          Alte Jobs entfernen
+        </Button>
+      </div>
+      {job.message && <div className="mt-3"><Alert kind={job.message.kind}>{job.message.text} <Link to="/jobs" className="underline">Zum Protokoll</Link></Alert></div>}
     </Card>
   );
 }
@@ -99,7 +122,14 @@ export default function SystemPage() {
           <DetailRow label="Version">{__APP_VERSION__}</DetailRow>
         </dl>
       </Card>
-      {me?.role === "admin" ? <SystemCard /> : <Alert kind="info">Details zur Job-Engine sehen nur Administratoren.</Alert>}
+      {me?.role === "admin" ? (
+        <>
+          <SystemCard />
+          <MaintenanceCard />
+        </>
+      ) : (
+        <Alert kind="info">Details zur Job-Engine sehen nur Administratoren.</Alert>
+      )}
     </>
   );
 }

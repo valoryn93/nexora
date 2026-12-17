@@ -86,7 +86,7 @@ def test_render_markdown_and_hostile_text(tmp_path: Path) -> None:
         title="Asset nas", assets=[section], warnings=[("critical", "Keine Sicherung")]
     )
     target = tmp_path / "x.pdf"
-    pdf.render(data, target, generated_at=datetime(2026, 12, 16, 9, 30, tzinfo=UTC), detailed=True)
+    pdf.render(data, target, generated_at=datetime(2026, 12, 16, 9, 30, tzinfo=UTC))
     content = _pdf_text(target)
     for expected in (
         "Asset nas",
@@ -211,6 +211,30 @@ async def test_report_flow(
     ):
         assert expected in text, expected
 
+    # Vorschau im Browser: inline und mit object-src für den PDF-Betrachter
+    preview = await reader.get(
+        f"{API}/reports/{listed[0]['id']}/download", params={"inline": "true"}
+    )
+    assert preview.status_code == 200
+    assert preview.headers["content-disposition"].startswith("inline")
+    assert "object-src 'self'" in preview.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in preview.headers["content-security-policy"]
+
+    # Kurzfassung: ohne Steckbriefe, eigener Dateiname
+    short = await _post(admin, "/reports", {"scope": "all", "detail": "compact"})
+    assert short.status_code == 202
+    assert (
+        await _run_job(app, report_settings, short.json()["job_id"])
+    ).status.value == "succeeded"
+    compact = next(
+        r for r in (await reader.get(f"{API}/reports")).json() if "Kurzfassung" in r["title"]
+    )
+    assert compact["filename"].startswith("nexora-kurz-")
+    short_text = _pdf_text(report_settings.reports.directory / compact["filename"])
+    assert "Inventar" in short_text and "Asset-Steckbriefe" not in short_text
+    assert "Asset-Steckbriefe" in text
+    assert (await _post(admin, "/reports", {"scope": "all", "detail": "riesig"})).status_code == 422
+
     single = await _post(admin, "/reports", {"scope": "asset", "asset_id": asset_id})
     job = await _run_job(app, report_settings, single.json()["job_id"])
     assert job.status == JobStatus.SUCCEEDED, job.error
@@ -227,7 +251,7 @@ async def test_report_flow(
         await db.commit()
     again = await _post(admin, "/reports", {"scope": "all"})
     job = await _run_job(app, report_settings, again.json()["job_id"])
-    assert job.result is not None and job.result["removed"] == 1
+    assert job.result is not None and job.result["removed"] == 2  # Gesamtbericht und Kurzfassung
     assert not stored.exists()
 
     # Löschen
@@ -292,3 +316,54 @@ async def test_delete_report_without_permission_keeps_entry(
         assert await db.get(Report, report_id) is not None
     response = await admin.delete(f"{API}/reports/{report_id}", headers=csrf(admin))
     assert response.status_code == 204
+
+
+async def test_bulk_delete_collects_errors(
+    admin: AsyncClient,
+    reader: AsyncClient,
+    app: FastAPI,
+    report_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    directory = report_settings.reports.directory
+    directory.mkdir(parents=True, exist_ok=True)
+    ids = []
+    async with app.state.session_factory() as db:
+        for name in ("a", "b", "c"):
+            (directory / f"nexora-gesamt-{name}.pdf").write_bytes(b"%PDF-1.4")
+            report = Report(
+                scope="all",
+                title=f"Bericht {name}",
+                filename=f"nexora-gesamt-{name}.pdf",
+                size_bytes=8,
+            )
+            db.add(report)
+            await db.flush()
+            ids.append(str(report.id))
+        await db.commit()
+
+    body = {"ids": ids[:2]}
+    forbidden = await reader.post(f"{API}/reports/bulk-delete", json=body, headers=csrf(reader))
+    assert forbidden.status_code == 403
+    original = Path.unlink
+
+    def deny_b(self: Path, missing_ok: bool = False) -> None:
+        if self.name == "nexora-gesamt-b.pdf":
+            raise PermissionError(13, "Permission denied")
+        original(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", deny_b)
+    response = await admin.post(
+        f"{API}/reports/bulk-delete",
+        json={"ids": [*ids[:2], ids[0], str(uuid.uuid4())]},
+        headers=csrf(admin),
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["deleted"] == 1
+    assert len(result["errors"]) == 1 and "Bericht b" in result["errors"][0]
+    async with app.state.session_factory() as db:
+        assert await db.get(Report, uuid.UUID(ids[0])) is None
+        assert await db.get(Report, uuid.UUID(ids[1])) is not None
+        assert await db.get(Report, uuid.UUID(ids[2])) is not None
+    assert not (directory / "nexora-gesamt-a.pdf").exists()

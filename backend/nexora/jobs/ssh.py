@@ -94,7 +94,7 @@ async def collect(ctx: JobContext) -> dict[str, Any]:
             await _status(ctx, payload.asset_id, "failed", str(exc))
             raise
         message = (
-            f"Hostkey bestätigen: {key.fingerprint}. Vergleichen Sie ihn mit der Ausgabe des "
+            f"Hostkey bestätigen: {key.fingerprint}. Vergleiche ihn mit der Ausgabe des "
             "Setup-Skripts oder von ssh-keygen -lf auf dem System."
         )
         await _status(
@@ -176,6 +176,8 @@ async def collect(ctx: JobContext) -> dict[str, Any]:
         target.last_run_at = clock.utcnow()
         target.last_status = status
         target.last_message = message[:2000]
+        # Antwortet das System, gilt es als erreichbar (Statusampel).
+        asset.last_seen_at = target.last_run_at
         await db.commit()
     await ctx.log(message)
     return {"status": status, "changed": applied["changed"], "packages": applied["packages"]}

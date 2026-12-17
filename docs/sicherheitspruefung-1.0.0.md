@@ -123,6 +123,24 @@ Neue Angriffsflächen seit 0.6.1:
     - Obergrenzen: Dokumentation 200 000 Zeichen, HA-Entitäten 5 000, Geräte 2 000,
       API-Antworten der Quellen 16 MiB.
 
+## Nachprüfung 17.12.2026 (Bedienungsrunde)
+
+Geprüft wurden die neuen Endpunkte und Oberflächenteile aus Sicht eines angemeldeten
+Read-only-Benutzers und eines Angreifers ohne Sitzung.
+
+| Nr. | Bereich | Befund | Schwere | Maßnahme | Test |
+| --- | --- | --- | --- | --- | --- |
+| N1 | GET /search | Mögliche Datenabfrage ohne Anmeldung oder über Platzhalter (`%`, `_`) | mittel (potenziell) | nur angemeldet; Muster werden maskiert; mindestens 2, höchstens 100 Zeichen; je Gruppe 8 Treffer; Zugänge ohne Passwort | `test_global_search`, `test_search_requires_login` |
+| N2 | POST /access-refs/{id}/copy | Weitergabe eines Passworts an fremde Datensätze | mittel (potenziell) | nur Admin mit CSRF-Token; Wert bleibt serverseitig und wird je Kopie neu verschlüsselt; höchstens 200 Ziele; unbekannte Ziele brechen ohne Teilanlage ab; Audit ohne Wert | `test_copy_access_with_encrypted_password` |
+| N3 | Berichtsvorschau (`?inline=true`) | Lockerung der CSP für den PDF-Betrachter | gering | nur für diese Antwort `object-src 'self'`, weiter `default-src 'none'`, `frame-ancestors 'none'`, nosniff; Datei vom Server erzeugt; Link mit `rel="noopener noreferrer"` | `test_report_flow` |
+| N4 | POST /reports/bulk-delete | Pfadmanipulation über IDs | gering | IDs nur als UUID; Pfad wie bisher über `path_of` geprüft; Fehler je Bericht gesammelt, nichts wird still übergangen | `test_bulk_delete_collects_errors` |
+| N5 | POST /discovery/run-all | Lastspitze durch Mehrfachaufruf | gering | nur Admin; laufende Abfragen werden über den Dedupe-Schlüssel übersprungen | `test_run_all_sources` |
+| N6 | Oberfläche | XSS über Suchtreffer, Dialogtexte, Diagrammbeschriftungen | gering (potenziell) | React gibt alle Werte als Text aus; kein `dangerouslySetInnerHTML`; Farben als Klassen, keine Inline-Styles (CSP unverändert) | Vitest, Sichtprüfung |
+| N7 | localStorage | Ablage sensibler Daten | – | nur das Ausblenden der „Ersten Schritte“ (Wert „1“), Zugriff in try/catch | Code-Durchsicht |
+| N8 | PDF-Bericht | Abbruch bei sehr langen Werten (Verfügbarkeit) | gering | Zellen auf 1 200 Zeichen gekürzt, große Tabellen untereinander | `test_load` |
+
+Keine bestätigte Schwachstelle offen.
+
 ## Gesamtbewertung nach ASVS-Kapiteln
 
 | Kapitel | Bewertung |
@@ -141,8 +159,9 @@ Neue Angriffsflächen seit 0.6.1:
 
 ## Abhängigkeiten
 
-- pip-audit: keine bekannten Schwachstellen (16.12.2026).
-- npm audit: 0 Schwachstellen (16.12.2026).
+- pip-audit: keine bekannten Schwachstellen (17.12.2026).
+- npm audit: 0 Schwachstellen (17.12.2026).
+- In der Bedienungsrunde kamen keine neuen Abhängigkeiten hinzu.
 - Neu: reportlab 4.5, pillow 13 (Backend), cytoscape 3, react-markdown 10, remark-gfm 4 (Frontend).
 
 ## Nicht überprüfbar in dieser Umgebung

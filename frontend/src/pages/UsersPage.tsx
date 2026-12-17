@@ -10,6 +10,7 @@ import {
 } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Button, Card, Field, SecretBox, formatDateTime } from "../components/ui";
+import { confirmDialog } from "../components/confirm";
 
 const USERS_KEY = ["users"] as const;
 
@@ -142,8 +143,8 @@ function UserRow({ user, self, onSecret }: { user: User; self: boolean; onSecret
         )}
         <Button
           variant="secondary"
-          onClick={() => {
-            if (!window.confirm(`Neues Startpasswort für ${user.username} erzeugen? Alle Sitzungen werden beendet.`)) return;
+          onClick={async () => {
+            if (!(await confirmDialog({ title: `Neues Startpasswort für ${user.username}?`, message: "Alle Sitzungen des Benutzers werden beendet.", confirmLabel: "Startpasswort erzeugen" }))) return;
             void run(async () => {
               const result = await api.post<TemporaryPassword>(`/users/${user.id}/reset-password`);
               onSecret(`Startpasswort für ${user.username}`, result.temporary_password);
@@ -155,8 +156,8 @@ function UserRow({ user, self, onSecret }: { user: User; self: boolean; onSecret
         {user.totp_enabled && (
           <Button
             variant="secondary"
-            onClick={() => {
-              if (!window.confirm(`Zwei-Faktor-Anmeldung für ${user.username} zurücksetzen?`)) return;
+            onClick={async () => {
+              if (!(await confirmDialog({ title: `Zwei-Faktor-Anmeldung für ${user.username} zurücksetzen?`, confirmLabel: "Zurücksetzen", danger: true }))) return;
               void run(async () => {
                 await api.post(`/users/${user.id}/reset-totp`);
               });
@@ -168,8 +169,8 @@ function UserRow({ user, self, onSecret }: { user: User; self: boolean; onSecret
         {!self && (
           <Button
             variant="danger"
-            onClick={() => {
-              if (!window.confirm(`Benutzer ${user.username} endgültig löschen?`)) return;
+            onClick={async () => {
+              if (!(await confirmDialog({ title: `Benutzer ${user.username} löschen?`, message: "Das lässt sich nicht rückgängig machen.", confirmLabel: "Endgültig löschen", danger: true }))) return;
               void run(async () => {
                 await api.delete(`/users/${user.id}`);
               });

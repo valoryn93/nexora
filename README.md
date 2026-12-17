@@ -37,18 +37,22 @@ Installation; Konfiguration, Daten und Benutzer bleiben erhalten.
 
 ## Discovery einrichten (Proxmox VE und PBS)
 
-1. Unter **Discovery → Quelle hinzufügen** Art und Adresse eintragen
-   (z. B. `https://192.168.10.2:8006`) und **Zertifikat prüfen** wählen.
-2. Den angezeigten SHA-256-Fingerabdruck mit dem Wert auf dem Server vergleichen
-   und bestätigen.
-3. Auf dem Server ein reines Lese-Token anlegen. Die Befehle zeigt das Formular
-   unter „So legen Sie das Token an“:
+Der Assistent unter **Discovery › Quellen › Quelle hinzufügen** führt in vier Schritten:
+
+1. **Art und Adresse** eintragen (z. B. `https://192.168.10.2:8006`), „Weiter“ liest das
+   Zertifikat aus.
+2. **Zertifikat**: den SHA-256-Fingerabdruck mit dem Wert auf dem Server vergleichen und
+   bestätigen.
+3. **Token**: auf dem Server ein reines Lese-Token anlegen (die Befehle stehen im Schritt):
    - Proxmox VE: Benutzer `nexora@pve`, Rolle `PVEAuditor`, Token `discovery`
      mit Privilege Separation.
    - PBS: Benutzer `nexora@pbs`, Rolle `Audit`, Token `discovery`.
-4. Token-ID und Geheimnis eintragen, Intervall wählen (0 = nur manuell), speichern.
-5. Neue Funde erscheinen unter **Discovery → Freigabeliste**: übernehmen, einem
-   vorhandenen Asset zuordnen oder ignorieren.
+4. **Prüfen und anlegen**: Intervall wählen (0 = nur manuell); „Anlegen und abfragen“
+   startet die erste Abfrage sofort.
+
+Neue Funde erscheinen unter **Discovery › Freigabe**. Eindeutige Funde sind vorausgewählt
+und lassen sich mit „Alle eindeutigen übernehmen“ in einem Schritt anlegen; Funde, die einem
+vorhandenen Asset ähneln, stehen unter „Bitte prüfen“ mit dem Vorschlag zum Zuordnen.
 
 Für IP-Adressen von VMs braucht das Token zusätzlich das Recht
 `VM.GuestAgent.Audit` (PVE 9) bzw. `VM.Monitor` (PVE 8), und in der VM muss der
@@ -115,12 +119,14 @@ wird das Token unverschlüsselt übertragen; Nexora warnt entsprechend.
 
 ## Netzwerkscan, Topologie, Berichte
 
-- **Scan** (Discovery › Scan): private Netze bis /22, TCP-Verbindungsaufbau auf typische
-  Ports; Treffer erscheinen unter Clients. Ein Scan kann von IDS als Angriff gewertet werden.
+- **Suche**: `/` drücken und Name, IP-Adresse, Dienst oder Zugang tippen.
+- **Scan** (Discovery › Quellen › Netzwerkscan): private Netze bis /22, TCP-Verbindungsaufbau
+  auf typische Ports; danach zeigt Nexora die gefundenen Geräte unter Clients, neue
+  hervorgehoben. Ein Scan kann von IDS als Angriff gewertet werden.
 - **Topologie** (Inventar › Topologie): Karte aus Proxmox, LLDP, MAC-Tabellen und manuellen
-  Verbindungen.
-- **Berichte** (Verwaltung › Berichte): PDF-Gesamtbericht (auch wöchentlich automatisch)
-  und Bericht je Asset; Ablage `/var/lib/nexora/reports`, Aufbewahrung `[reports]` in der
+  Verbindungen; Klick auf einen Knoten zeigt Details, Export als PNG.
+- **Berichte** (Verwaltung › Berichte): PDF-Gesamtbericht als Kurzfassung oder vollständig
+  (vollständig auch wöchentlich automatisch), Vorschau im Browser, Bericht je Asset; Ablage `/var/lib/nexora/reports`, Aufbewahrung `[reports]` in der
   Konfiguration.
 
 ## Sicherung, Wiederherstellung, Aktualisierung

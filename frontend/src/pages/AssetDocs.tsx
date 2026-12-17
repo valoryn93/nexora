@@ -4,10 +4,12 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api, errorMessage } from "../api/client";
 import { safeHref, type AccessEntry, type AssetDocument, type ServiceEntry } from "../api/docs";
-import type { AssetDetail, AssetPage } from "../api/inventory";
+import { ASSET_TYPE_LABEL, type AssetDetail, type AssetPage, type AssetType } from "../api/inventory";
+import { useDebounced } from "../components/hooks";
 import { useAuth } from "../auth/AuthContext";
 import Markdown from "../components/Markdown";
 import { Alert, Badge, Button, Card, DetailRow, Field, Select, TextArea, formatDateTime } from "../components/ui";
+import { confirmDialog } from "../components/confirm";
 
 function Url({ url }: { url: string | null }) {
   const href = safeHref(url);
@@ -169,7 +171,7 @@ export function ServicesCard({ assetId, admin }: { assetId?: string; admin: bool
                   setForm({ asset_id: s.asset.id, name: s.name, url: s.url ?? "", port: s.port ? String(s.port) : "", protocol: s.protocol ?? "", description: s.description ?? "" });
                 }}>Bearbeiten</Button>
                 <Button variant="ghost" size="sm" onClick={async () => {
-                  if (!window.confirm(`Dienst ${s.name} entfernen?`)) return;
+                  if (!(await confirmDialog({ title: `Dienst ${s.name} entfernen?`, confirmLabel: "Entfernen", danger: true }))) return;
                   try { await api.delete(`/services/${s.id}`); await refresh(); } catch (err) { setError(errorMessage(err)); }
                 }}>Entfernen</Button>
               </div>
@@ -232,6 +234,8 @@ export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolea
   const [form, setForm] = useState<AccessForm | null>(null);
   const [editing, setEditing] = useState<AccessEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [copying, setCopying] = useState<string | null>(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["access"] });
 
   const submit = async (event: FormEvent) => {
@@ -273,6 +277,7 @@ export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolea
         „Passwörter abrufen“ hat, kann sie in die Zwischenablage kopieren; jeder Abruf steht im Audit-Log.
       </p>
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
+      {notice && <div className="mb-3"><Alert kind="success">{notice}</Alert></div>}
       {form && (
         <form onSubmit={submit} aria-label="Zugang" className="mb-4 grid gap-3 sm:grid-cols-2 items-end">
           {!assetId && <AssetPicker value={form.asset_id} onChange={(v) => setForm({ ...form, asset_id: v })} optional />}
@@ -326,21 +331,110 @@ export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolea
               {r.notes && <DetailRow label="Notizen"><span className="whitespace-pre-wrap">{r.notes}</span></DetailRow>}
             </dl>
             {admin && (
-              <div className="flex gap-1">
+              <div className="flex flex-wrap gap-1">
+                <Button variant="ghost" size="sm" onClick={() => setCopying(copying === r.id ? null : r.id)}>Kopieren …</Button>
                 <Button variant="ghost" size="sm" onClick={() => {
                   setEditing(r);
                   setForm({ asset_id: r.asset?.id ?? "", name: r.name, username: r.username ?? "", url: r.url ?? "", storage_location: r.storage_location ?? "", notes: r.notes ?? "", password: "", remove_password: false });
                 }}>Bearbeiten</Button>
                 <Button variant="ghost" size="sm" onClick={async () => {
-                  if (!window.confirm(`Zugang ${r.name} entfernen?`)) return;
+                  if (!(await confirmDialog({ title: `Zugang ${r.name} entfernen?`, message: r.has_password ? "Das hinterlegte Passwort wird ebenfalls gelöscht." : undefined, confirmLabel: "Entfernen", danger: true }))) return;
                   try { await api.delete(`/access-refs/${r.id}`); await refresh(); } catch (err) { setError(errorMessage(err)); }
                 }}>Entfernen</Button>
+              </div>
+            )}
+            {copying === r.id && (
+              <div className="w-full">
+                <CopyAccess
+                  access={r}
+                  onClose={() => setCopying(null)}
+                  onDone={async (text) => {
+                    setCopying(null);
+                    setNotice(text);
+                    await refresh();
+                  }}
+                />
               </div>
             )}
           </li>
         ))}
       </ul>
     </Card>
+  );
+}
+
+/** Zugang bei weiteren Assets anlegen (z. B. dasselbe Admin-Konto für alle Container). */
+function CopyAccess({ access, onDone, onClose }: { access: AccessEntry; onDone: (text: string) => Promise<void>; onClose: () => void }) {
+  const [query, setQuery] = useState("");
+  const [type, setType] = useState<AssetType | "">((access.asset?.asset_type as AssetType | undefined) ?? "");
+  const search = useDebounced(query.trim());
+  const [chosen, setChosen] = useState<Map<string, string>>(new Map());
+  const [error, setError] = useState<string | null>(null);
+  const results = useQuery({
+    queryKey: ["assets", "copy-access", search, type],
+    queryFn: () => api.get<AssetPage>("/assets", { query: { q: search, asset_type: type, limit: 200 } }),
+  });
+  const options = (results.data?.items ?? []).filter((a) => a.id !== access.asset?.id);
+  const toggle = (id: string, name: string) =>
+    setChosen((prev) => {
+      const next = new Map(prev);
+      if (next.has(id)) next.delete(id);
+      else next.set(id, name);
+      return next;
+    });
+  const allShown = options.length > 0 && options.every((a) => chosen.has(a.id));
+  const copy = async () => {
+    setError(null);
+    try {
+      const { created } = await api.post<{ created: number }>(`/access-refs/${access.id}/copy`, { asset_ids: [...chosen.keys()] });
+      await onDone(`Zugang „${access.name}“ bei ${created} Asset(s) angelegt${access.has_password ? " (Passwort jeweils verschlüsselt mitkopiert)" : ""}.`);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+  return (
+    <div className="mt-2 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+      <p className="mb-2 text-sm font-medium">„{access.name}“ auf weitere Assets kopieren</p>
+      {error && <div className="mb-2"><Alert>{error}</Alert></div>}
+      <div className="grid gap-2 sm:grid-cols-2 sm:items-end">
+        <Field label="Assets suchen" type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <Select label="Typ" value={type} onChange={(e) => setType(e.target.value as AssetType | "")}>
+          <option value="">Alle Typen</option>
+          {Object.entries(ASSET_TYPE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </Select>
+      </div>
+      <div className="mt-2 flex items-center justify-between text-sm">
+        <span className="text-slate-600 dark:text-slate-400">{chosen.size} ausgewählt</span>
+        {options.length > 0 && (
+          <Button variant="ghost" size="sm" onClick={() => setChosen((prev) => {
+            const next = new Map(prev);
+            for (const a of options) {
+              if (allShown) next.delete(a.id);
+              else next.set(a.id, a.name);
+            }
+            return next;
+          })}>
+            {allShown ? "Angezeigte abwählen" : `Alle ${options.length} angezeigten wählen`}
+          </Button>
+        )}
+      </div>
+      <ul className="mt-1 max-h-56 divide-y divide-slate-200 overflow-y-auto rounded border border-slate-200 text-sm dark:divide-slate-800 dark:border-slate-800">
+        {options.map((a) => (
+          <li key={a.id}>
+            <label className="flex cursor-pointer items-center gap-2 px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-900">
+              <input type="checkbox" className="h-4 w-4" checked={chosen.has(a.id)} onChange={() => toggle(a.id, a.name)} />
+              <span className="flex-1">{a.name}</span>
+              <span className="text-xs text-slate-500">{ASSET_TYPE_LABEL[a.asset_type]}</span>
+            </label>
+          </li>
+        ))}
+        {!results.isPending && options.length === 0 && <li className="px-2 py-2 text-slate-600">Keine passenden Assets.</li>}
+      </ul>
+      <div className="mt-3 flex gap-2">
+        <Button disabled={chosen.size === 0} onClick={copy}>Kopieren ({chosen.size})</Button>
+        <Button variant="secondary" onClick={onClose}>Abbrechen</Button>
+      </div>
+    </div>
   );
 }
 

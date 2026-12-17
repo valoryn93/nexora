@@ -23,6 +23,7 @@ class Node(BaseModel):
     label: str
     asset_type: str
     status: str
+    health: str = "ok"
     vlans: list[int]
 
 

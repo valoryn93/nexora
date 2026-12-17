@@ -1,13 +1,12 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import {
   JOB_STATUS_LABEL,
   formatValue,
   type Job,
   type JobDetail,
-  type JobKind,
   type JobPage,
   type JobStatus,
 } from "../api/inventory";
@@ -21,11 +20,9 @@ export function jobTone(status: JobStatus) {
 const ACTIVE: JobStatus[] = ["queued", "running"];
 
 export function JobsPage() {
-  const { me } = useAuth();
-  const navigate = useNavigate();
-  const [status, setStatus] = useState<JobStatus | "">("");
-  const [error, setError] = useState<string | null>(null);
-  const kinds = useQuery({ queryKey: ["jobs", "kinds"], queryFn: () => api.get<JobKind[]>("/jobs/kinds") });
+  const [params] = useSearchParams();
+  const initial = params.get("status") ?? "";
+  const [status, setStatus] = useState<JobStatus | "">(initial in JOB_STATUS_LABEL ? (initial as JobStatus) : "");
   const jobs = useInfiniteQuery({
     queryKey: ["jobs", status],
     initialPageParam: undefined as string | undefined,
@@ -37,31 +34,13 @@ export function JobsPage() {
   });
   const items = jobs.data?.pages.flatMap((p) => p.items) ?? [];
 
-  const start = async (kind: string) => {
-    setError(null);
-    try {
-      const job = await api.post<Job>("/jobs", { kind });
-      navigate(`/jobs/${job.id}`);
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  };
-
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">Jobs</h1>
-      {error && <Alert>{error}</Alert>}
-      {me?.role === "admin" && (
-        <Card title="Job starten">
-          <div className="flex flex-wrap gap-2">
-            {kinds.data?.filter((k) => k.manual).map((k) => (
-              <Button key={k.kind} variant="secondary" onClick={() => start(k.kind)}>
-                {k.label}
-              </Button>
-            ))}
-          </div>
-        </Card>
-      )}
+      <p className="text-sm text-slate-600 dark:text-slate-400">
+        Protokoll aller Hintergrundarbeiten. Gestartet werden sie dort, wo sie gebraucht werden: Quellen,
+        SSH, SNMP, Berichte und unter Verwaltung › System (Wartung).
+      </p>
       <Card
         title="Verlauf"
         actions={

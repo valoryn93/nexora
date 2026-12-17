@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 
 from nexora import __version__
 from nexora.api.deps import AdminPrincipal, Db, UserPrincipal
@@ -16,6 +16,7 @@ from nexora.api.schemas_inventory import (
     SystemStatusOut,
     WorkerOut,
 )
+from nexora.core import clock
 from nexora.db.models import (
     Asset,
     AssetStatus,
@@ -27,6 +28,7 @@ from nexora.db.models import (
     JobStatus,
     Network,
     NetworkClient,
+    Report,
 )
 from nexora.jobs import registry
 from nexora.jobs.worker import oldest_queued_age_seconds, worker_status_query
@@ -120,6 +122,9 @@ async def summary(request: Request, _: UserPrincipal, db: Db) -> InventorySummar
     return InventorySummaryOut(
         assets_by_type=await assets.counts_by_type(db),
         os_counts=await assets.os_counts(db),
+        health_counts=await assets.health_counts(db, clock.utcnow()),
+        sources=await _count(db, DiscoverySource, true()),
+        reports=await _count(db, Report, true()),
         networks=networks,
         workers_online=len(workers),
         failed_jobs_24h=await _failed_last_day(db),

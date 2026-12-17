@@ -148,7 +148,7 @@ describe("Home Assistant", () => {
     });
     const user = userEvent.setup();
     renderAt("/assets/a1");
-    await user.click(await screen.findByRole("tab", { name: "System" }));
+    await user.click(await screen.findByRole("tab", { name: "Systemdaten" }));
     expect(await screen.findByText("2026.12.1")).toBeInTheDocument();
     expect(screen.getByText("1 nicht verfügbar")).toBeInTheDocument();
     expect(screen.getByText("Hue Bridge")).toBeInTheDocument();
@@ -169,9 +169,13 @@ describe("Home Assistant", () => {
     await user.type(screen.getByLabelText("Name"), "ha");
     await user.type(screen.getByLabelText(/^Adresse/), "http://ha.lan:8123");
     expect(screen.getByText(/Das Token wird im Klartext übertragen/)).toBeInTheDocument();
+    // Ohne TLS überspringt der Assistent den Zertifikatsschritt
+    await user.click(screen.getByRole("button", { name: "Weiter" }));
     expect(screen.getByLabelText("Bezeichnung")).toHaveValue("nexora");
     await user.type(screen.getByLabelText("Langlebiges Zugangstoken"), "a.b.c");
-    await user.click(screen.getByRole("button", { name: /Speichern|Anlegen/ }));
+    await user.click(screen.getByRole("button", { name: "Weiter" }));
+    expect(screen.getByText("keins (HTTP)")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Anlegen und abfragen" }));
     await waitFor(() => {
       const body = calls.find((c) => c.method === "POST")?.body as Record<string, unknown> | undefined;
       expect(body?.tls_mode).toBe("none");
@@ -253,3 +257,62 @@ describe("Passwörter in Zugängen", () => {
   });
 });
 
+
+describe("Globale Suche", () => {
+  it("findet Assets, Dienste und Zugänge und springt mit der Eingabetaste", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: READER },
+      "GET /system/summary": { status: 200, body: { assets_by_type: {}, networks: 0, workers_online: 1, failed_jobs_24h: 0 } },
+      "GET /warnings": { status: 200, body: [] },
+      "GET /search": {
+        status: 200,
+        body: {
+          assets: [{ id: "a1", name: "pve01", asset_type: "pve_node", primary_address: "192.168.10.2" }],
+          networks: [],
+          services: [{ id: "s1", name: "Proxmox-Oberfläche", asset_id: "a1", asset_name: "pve01", url: "https://pve01:8006" }],
+          access: [{ id: "z1", name: "root", asset_id: "a1", asset_name: "pve01", username: "root" }],
+        },
+      },
+      "GET /assets/a1": { status: 404, body: { status: 404, code: "not_found", title: "x" } },
+    });
+    const user = userEvent.setup();
+    renderAt("/");
+    await screen.findByRole("heading", { name: "Übersicht" });
+    await user.keyboard("/");
+    const box = screen.getByRole("combobox", { name: "Suche in Nexora" });
+    expect(box).toHaveFocus();
+    await user.type(box, "pve");
+    expect(await screen.findAllByRole("option", { name: /pve01/ })).toHaveLength(3);
+    expect(screen.getByRole("option", { name: /Proxmox-Oberfläche/ })).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/search")).toBeTruthy();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(window.location.pathname).toBe("/assets/a1"));
+  });
+});
+
+describe("Zugang kopieren", () => {
+  it("legt einen Zugang bei weiteren Assets an", async () => {
+    const ref = { id: "z1", asset: { id: "a1", name: "web01", asset_type: "lxc" }, name: "Admin", username: "root", url: null, storage_location: null, notes: null, has_password: true, version: 1 };
+    const listed = (id: string, name: string) => ({
+      id, name, asset_type: "lxc", status: "active", parent_id: null, hostname: null, description: null, location: null, manufacturer: null,
+      model: null, serial_number: null, tags: [], source: "manual", locked_fields: [], last_seen_at: null, created_at: "2026-12-16T06:00:00Z",
+      updated_at: "2026-12-16T06:00:00Z", version: 1,
+    });
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /access-refs": { status: 200, body: [ref] },
+      "GET /assets": { status: 200, body: { items: [listed("a1", "web01"), listed("a2", "dns01"), listed("a3", "db01")], next_cursor: null } },
+      "POST /access-refs/z1/copy": { status: 200, body: { created: 2 } },
+    });
+    const user = userEvent.setup();
+    renderAt("/zugaenge");
+    await user.click(await screen.findByRole("button", { name: "Kopieren …" }));
+    // Das eigene Asset steht nicht zur Auswahl; vorgefiltert auf denselben Typ
+    expect(await screen.findByText("dns01")).toBeInTheDocument();
+    expect(screen.getByLabelText("Typ")).toHaveValue("lxc");
+    await user.click(screen.getByRole("button", { name: "Alle 2 angezeigten wählen" }));
+    await user.click(screen.getByRole("button", { name: "Kopieren (2)" }));
+    expect(await screen.findByText(/bei 2 Asset\(s\) angelegt \(Passwort jeweils verschlüsselt mitkopiert\)/)).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/access-refs/z1/copy")?.body).toEqual({ asset_ids: ["a2", "a3"] });
+  });
+});

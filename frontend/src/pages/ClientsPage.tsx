@@ -1,7 +1,8 @@
 /** Netzwerk-Clients aus DHCP-Leases und ARP (OPNsense). */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
+import { useDebounced } from "../components/hooks";
 import { api, errorMessage } from "../api/client";
 import { ASSET_TYPE_LABEL, type AssetType } from "../api/inventory";
 import { SEEN_VIA_LABEL, type NetworkClient } from "../api/netdev";
@@ -15,9 +16,13 @@ export default function ClientsPage() {
   const { me } = useAuth();
   const admin = me?.role === "admin";
   const queryClient = useQueryClient();
-  const [show, setShow] = useState<Show>("unknown");
+  const [params, setParams] = useSearchParams();
+  const scanSince = params.get("scan");
+  const scanTime = scanSince ? Date.parse(scanSince) : NaN;
+  const fromScan = Number.isFinite(scanTime);
+  const [show, setShow] = useState<Show>(fromScan ? "all" : "unknown");
   const [q, setQ] = useState("");
-  const [search, setSearch] = useState("");
+  const search = useDebounced(q.trim());
   const [assetType, setAssetType] = useState<AssetType>("client");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState<{ kind: "error" | "success"; text: string } | null>(null);
@@ -25,7 +30,14 @@ export default function ClientsPage() {
     queryKey: ["network-clients", show, search],
     queryFn: () => api.get<NetworkClient[]>("/network-clients", { query: { show, q: search } }),
   });
-  const items = clients.data ?? [];
+  // Nach einem Scan: nur Geräte, die seit Scanbeginn gesehen wurden; neue zuerst.
+  const isNew = (c: NetworkClient) => fromScan && Date.parse(c.first_seen_at) >= scanTime - 5000;
+  const items = fromScan
+    ? (clients.data ?? [])
+        .filter((c) => Date.parse(c.last_seen_at) >= scanTime - 5000)
+        .sort((a, b) => Number(isNew(b)) - Number(isNew(a)))
+    : clients.data ?? [];
+  const newCount = items.filter(isNew).length;
   const chosen = items.filter((c) => selected.has(c.id)).map((c) => c.id);
   const selectable = admin && (show === "unknown" || show === "ignored");
 
@@ -76,22 +88,23 @@ export default function ClientsPage() {
       <p className="text-sm text-slate-600 dark:text-slate-400">
         Geräte aus DHCP-Leases und ARP-Tabelle der OPNsense sowie aus dem Netzwerkscan. Einträge, die 30 Tage nicht gesehen wurden, entfallen.
       </p>
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setSearch(q);
-        }}
-      >
+      {fromScan && (
+        <Alert kind="success">
+          Ergebnis des Scans vom {formatDateTime(scanSince)}: {items.length} Gerät(e) erreichbar, davon {newCount} neu.{" "}
+          <button type="button" className="underline" onClick={() => { setParams({}, { replace: true }); setShow("unknown"); }}>
+            Alle Clients anzeigen
+          </button>
+        </Alert>
+      )}
+      <div role="search" className="flex flex-wrap items-end gap-2">
         <Select label="Anzeigen" value={show} onChange={(e) => { setShow(e.target.value as Show); setSelected(new Set()); }}>
           <option value="unknown">Unbekannte Geräte</option>
           <option value="known">Bekannte (Asset vorhanden)</option>
           <option value="ignored">Ignorierte</option>
           <option value="all">Alle</option>
         </Select>
-        <Field label="Suche" hint="Hostname, Hersteller, IP- oder MAC-Adresse" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Button type="submit" variant="secondary">Suchen</Button>
-      </form>
+        <Field label="Suche" type="search" hint="Hostname, Hersteller, IP- oder MAC-Adresse" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
       {message && <Alert kind={message.kind}>{message.text}</Alert>}
       {clients.error && <Alert>{errorMessage(clients.error)}</Alert>}
       {selectable && items.length > 0 && (
@@ -120,7 +133,7 @@ export default function ClientsPage() {
       )}
       <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
         {items.map((c) => (
-          <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+          <li key={c.id} className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 ${isNew(c) ? "bg-emerald-50/60 dark:bg-emerald-950/30" : ""}`}>
             <div className="flex items-center gap-3">
               {selectable && (
                 <input type="checkbox" className="h-5 w-5" aria-label={`${c.hostname ?? c.mac ?? c.address} auswählen`} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
@@ -143,6 +156,7 @@ export default function ClientsPage() {
               </div>
             </div>
             <div className="flex flex-col items-end gap-1 text-xs text-slate-600 dark:text-slate-400">
+              {isNew(c) && <Badge tone="good">neu</Badge>}
               <Badge tone={c.seen_via === "dhcp-static" ? "info" : "neutral"}>{SEEN_VIA_LABEL[c.seen_via] ?? c.seen_via}</Badge>
               <span>zuletzt {formatDateTime(c.last_seen_at)}</span>
             </div>

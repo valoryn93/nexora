@@ -306,6 +306,28 @@ async def run_now(db: AsyncSession, source: DiscoverySource, actor: User) -> Job
     return job
 
 
+async def run_all(db: AsyncSession, actor: User) -> tuple[list[Job], int]:
+    """Alle aktiven Quellen abfragen; laufende Abfragen werden übersprungen."""
+    started: list[Job] = []
+    skipped = 0
+    for source in await list_sources(db):
+        if not source.enabled:
+            continue
+        job = await queue.enqueue(
+            db,
+            JOB_KIND,
+            {"source_id": str(source.id)},
+            created_by=actor.id,
+            dedupe_key=dedupe_key(source.id),
+            priority=-10,
+        )
+        if job is None:
+            skipped += 1
+        else:
+            started.append(job)
+    return started, skipped
+
+
 # ------------------------------------------------------------------ Freigabeliste
 
 

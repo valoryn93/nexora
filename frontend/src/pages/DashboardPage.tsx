@@ -2,10 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router";
 import { api } from "../api/client";
 import { ASSET_TYPE_LABEL, type AssetType, type Summary } from "../api/inventory";
-import BarChart from "../components/BarChart";
+import PieChart, { STATUS_TONE, type Slice } from "../components/PieChart";
+import { HEALTH_LABEL, type Health } from "../components/StatusDot";
+import { useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import type { HomelabWarning } from "../api/docs";
-import { Alert, Badge, Card } from "../components/ui";
+import { Alert, Badge, Button, Card } from "../components/ui";
 
 function Tile({ label, value, to }: { label: string; value: number | string; to?: string }) {
   const body = (
@@ -17,6 +19,59 @@ function Tile({ label, value, to }: { label: string; value: number | string; to?
   const cls = "rounded-xl border border-slate-200 p-4 dark:border-slate-800";
   return to ? <Link to={to} className={`${cls} hover:bg-slate-50 dark:hover:bg-slate-900`}>{body}</Link> : <div className={cls}>{body}</div>;
 }
+
+const SETUP_HIDDEN = "nexora.setup-hidden";
+
+function readHidden(): boolean {
+  try {
+    return window.localStorage.getItem(SETUP_HIDDEN) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Erste Schritte nach der Installation; verschwindet, sobald alles erledigt ist. */
+function SetupChecklist({ summary, total }: { summary: Summary; total: number }) {
+  const [hidden, setHidden] = useState(readHidden);
+  const steps = [
+    { done: (summary.sources ?? 0) > 0, title: "Discovery-Quelle anlegen", text: "Proxmox VE, PBS, OPNsense oder Home Assistant mit einem nur lesenden Token verbinden.", to: "/discovery/neu", action: "Quelle anlegen" },
+    { done: total > 0, title: "Funde freigeben", text: "Die erste Abfrage füllt die Freigabeliste. Eindeutige Funde übernimmst du mit einem Klick.", to: "/discovery/freigabe", action: "Zur Freigabe" },
+    { done: (summary.reports ?? 0) > 0, title: "Ersten Bericht erzeugen", text: "Der Gesamtbericht fasst das Homelab als PDF zusammen.", to: "/berichte", action: "Zu den Berichten" },
+  ];
+  if (hidden || steps.every((s) => s.done)) return null;
+  const next = steps.findIndex((s) => !s.done);
+  return (
+    <Card
+      title="Erste Schritte"
+      actions={
+        <Button variant="ghost" size="sm" onClick={() => {
+          try { window.localStorage.setItem(SETUP_HIDDEN, "1"); } catch { /* nur Komfort */ }
+          setHidden(true);
+        }}>Ausblenden</Button>
+      }
+    >
+      <ol className="grid gap-3 sm:grid-cols-3">
+        {steps.map((step, i) => (
+          <li key={step.title} className={`rounded-lg border p-3 ${i === next ? "border-sky-400 bg-sky-50 dark:border-sky-700 dark:bg-sky-950" : "border-slate-200 dark:border-slate-800"}`}>
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <span aria-hidden="true" className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs ${step.done ? "bg-emerald-600 text-white" : "bg-slate-200 dark:bg-slate-700"}`}>
+                {step.done ? "✓" : i + 1}
+              </span>
+              {step.title}
+              {step.done && <span className="sr-only">(erledigt)</span>}
+            </p>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{step.text}</p>
+            {!step.done && (
+              <Link to={step.to} className="mt-2 inline-block text-sm font-medium text-sky-700 underline dark:text-sky-400">{step.action}</Link>
+            )}
+          </li>
+        ))}
+      </ol>
+    </Card>
+  );
+}
+
+const HEALTH_ORDER: Health[] = ["ok", "stale", "missing", "unknown", "inactive"];
 
 export default function DashboardPage() {
   const { me } = useAuth();
@@ -33,17 +88,31 @@ export default function DashboardPage() {
       {notice && <Alert kind="info">{notice}</Alert>}
       {me && me.role === "admin" && !me.totp_enabled && (
         <Alert kind="info">
-          Für Ihr Administratorkonto ist keine Zwei-Faktor-Anmeldung eingerichtet. Empfohlen unter
-          „Mein Konto“.
+          Für dein Administratorkonto ist keine Zwei-Faktor-Anmeldung eingerichtet. Richte sie unter
+          „Mein Konto“ ein.
         </Alert>
       )}
+      {summary.data && me?.role === "admin" && <SetupChecklist summary={summary.data} total={total} />}
       {summary.data && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Tile label="Assets" value={total} to="/assets" />
           <Tile label="Netze" value={summary.data.networks} to="/netze" />
-          <Tile label="Worker online" value={summary.data.workers_online} to="/jobs" />
-          <Tile label="Fehlgeschlagene Jobs (24 h)" value={summary.data.failed_jobs_24h} to="/jobs" />
+          <Tile label="Discovery-Quellen" value={summary.data.sources ?? 0} to="/discovery" />
+          <Tile label="Berichte" value={summary.data.reports ?? 0} to="/berichte" />
         </div>
+      )}
+      {summary.data && summary.data.workers_online === 0 && (
+        <Alert kind="warning">
+          Der Hintergrunddienst (Worker) läuft nicht: Discovery, Abfragen und Berichte bleiben liegen.{" "}
+          <Link to="/system" className="underline">Systemstatus ansehen</Link>
+        </Alert>
+      )}
+      {summary.data && summary.data.failed_jobs_24h > 0 && (
+        <Alert>
+          <Link to="/jobs?status=failed" className="underline">
+            {summary.data.failed_jobs_24h} Job(s) in den letzten 24 Stunden fehlgeschlagen.
+          </Link>
+        </Alert>
       )}
       {summary.data && summary.data.pending_candidates > 0 && (
         <Alert kind="info">
@@ -89,19 +158,29 @@ export default function DashboardPage() {
           </ul>
         </Card>
       )}
-      {types.length > 0 && (
-        <Card title="Assets nach Typ">
-          <BarChart data={types.sort((a, b) => b[1] - a[1]).map(([t, n]) => [ASSET_TYPE_LABEL[t], n])} label="Assets nach Typ" />
-        </Card>
-      )}
-      {summary.data && Object.keys(summary.data.os_counts ?? {}).length > 0 && (
-        <Card title="Betriebssysteme">
-          <BarChart
-            data={Object.entries(summary.data.os_counts ?? {})}
-            label="Assets je Betriebssystem"
-            caption="Erkennung über SSH (os-release), Proxmox-Konfiguration und Gerätetyp"
-          />
-        </Card>
+      {summary.data && total > 0 && (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card title="Assets nach Typ">
+            <PieChart
+              label="Assets nach Typ"
+              data={[...types].sort((a, b) => b[1] - a[1]).map(([t, n]): Slice => ({ key: t, label: ASSET_TYPE_LABEL[t], value: n }))}
+            />
+          </Card>
+          <Card title="Betriebssysteme">
+            <PieChart
+              label="Assets je Betriebssystem"
+              data={Object.entries(summary.data.os_counts ?? {}).map(([k, n]): Slice => ({ key: k, label: k, value: n }))}
+              caption="Erkannt über SSH, Proxmox-Konfiguration und Gerätetyp"
+            />
+          </Card>
+          <Card title="Erreichbarkeit">
+            <PieChart
+              label="Assets nach Erreichbarkeit"
+              data={HEALTH_ORDER.map((h): Slice => ({ key: h, label: HEALTH_LABEL[h], value: summary.data?.health_counts?.[h] ?? 0, ...(STATUS_TONE[h] ? { tone: STATUS_TONE[h] } : {}) }))}
+              caption="Letztes Lebenszeichen aus Discovery, SSH oder SNMP; „länger nicht gesehen“ ab 24 Stunden"
+            />
+          </Card>
+        </div>
       )}
     </>
   );

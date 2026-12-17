@@ -313,6 +313,18 @@ async def run_source(source_id: uuid.UUID, principal: AdminPrincipal, db: Db) ->
     return JobRef(job_id=job.id)
 
 
+class RunAllOut(BaseModel):
+    job_ids: list[uuid.UUID]
+    skipped: int
+
+
+@router.post("/run-all", response_model=RunAllOut, status_code=status.HTTP_202_ACCEPTED)
+async def run_all(principal: AdminPrincipal, db: Db) -> RunAllOut:
+    """Alle aktiven Quellen jetzt abfragen (bereits laufende werden übersprungen)."""
+    jobs, skipped = await discovery.run_all(db, principal.user)
+    return RunAllOut(job_ids=[j.id for j in jobs], skipped=skipped)
+
+
 # ------------------------------------------------------------------ Freigabeliste
 
 

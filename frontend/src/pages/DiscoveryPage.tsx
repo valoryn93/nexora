@@ -1,7 +1,7 @@
 import SourceTabs from "../components/SourceTabs";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import {
   CANDIDATE_TYPE_LABEL,
@@ -21,6 +21,7 @@ import {
 import type { AssetPage } from "../api/inventory";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, DetailRow, Field, Select, formatDateTime } from "../components/ui";
+import { confirmDialog } from "../components/confirm";
 
 function statusTone(status: RunStatus | null) {
   if (status === null) return "neutral" as const;
@@ -52,8 +53,26 @@ export function SourcesPage() {
     }
   };
 
+  const location = useLocation();
+  const [notice, setNotice] = useState<string | null>((location.state as { notice?: string } | null)?.notice ?? null);
+  const runAll = async () => {
+    setError(null);
+    setNotice(null);
+    try {
+      const { job_ids, skipped } = await api.post<{ job_ids: string[]; skipped: number }>("/discovery/run-all");
+      await queryClient.invalidateQueries({ queryKey: ["discovery"] });
+      setNotice(
+        `${job_ids.length} Abfrage(n) gestartet${skipped ? `, ${skipped} lief(en) bereits` : ""}. ` +
+          "Neue Funde erscheinen in der Freigabeliste.",
+      );
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+  const enabledCount = sources.data?.filter((s) => s.enabled).length ?? 0;
+
   const remove = async (source: Source) => {
-    if (!window.confirm(`Quelle „${source.name}“ löschen? Gefundene Assets bleiben erhalten.`)) return;
+    if (!(await confirmDialog({ title: `Quelle „${source.name}“ löschen?`, message: "Gefundene Assets bleiben erhalten.", confirmLabel: "Löschen", danger: true }))) return;
     setError(null);
     try {
       await api.delete(`/discovery/sources/${source.id}`);
@@ -68,13 +87,19 @@ export function SourcesPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Quellen</h1>
         {admin && (
-          <Link to="/discovery/neu" className="inline-flex h-10 items-center rounded-lg bg-sky-700 px-4 text-sm font-medium text-white hover:bg-sky-800">
-            Quelle hinzufügen
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            {enabledCount > 0 && (
+              <Button variant="secondary" onClick={runAll}>Alle Quellen jetzt abfragen</Button>
+            )}
+            <Link to="/discovery/neu" className="inline-flex h-10 items-center rounded-lg bg-sky-700 px-4 text-sm font-medium text-white hover:bg-sky-800">
+              Quelle hinzufügen
+            </Link>
+          </div>
         )}
       </div>
       <SourceTabs />
       {error && <Alert>{error}</Alert>}
+      {notice && <Alert kind="success">{notice} <Link to="/jobs" className="underline">Zum Protokoll</Link></Alert>}
       {sources.error && <Alert>{errorMessage(sources.error)}</Alert>}
       {sources.data?.length === 0 && (
         <Alert kind="info">
@@ -163,7 +188,32 @@ function Checkbox({ label, checked, onChange, hint }: { label: string; checked: 
   );
 }
 
+const STEPS = ["Art und Adresse", "Zertifikat", "Zugang (Token)", "Prüfen und anlegen"] as const;
+
+function Steps({ step }: { step: number }) {
+  return (
+    <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Schritte">
+      {STEPS.map((label, i) => (
+        <li
+          key={label}
+          aria-current={i === step ? "step" : undefined}
+          className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${i === step ? "border-sky-500 bg-sky-50 font-medium dark:border-sky-700 dark:bg-sky-950" : i < step ? "border-slate-200 text-slate-600 dark:border-slate-800 dark:text-slate-400" : "border-slate-200 text-slate-500 dark:border-slate-800"}`}
+        >
+          <span aria-hidden="true" className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs ${i < step ? "bg-emerald-600 text-white" : i === step ? "bg-sky-700 text-white" : "bg-slate-200 dark:bg-slate-700"}`}>
+            {i < step ? "✓" : i + 1}
+          </span>
+          {label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function SourceForm({ existing }: { existing: Source | undefined }) {
+  // Neue Quellen: Assistent in vier Schritten; vorhandene Quellen: alles auf einer Seite.
+  const wizard = !existing;
+  const [step, setStep] = useState(0);
+  const show = (n: number) => !wizard || step === n;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [form, setForm] = useState<FormState>(() => ({
@@ -205,7 +255,7 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
     setConfirmed(false);
   };
 
-  const runProbe = async () => {
+  const runProbe = async (): Promise<boolean> => {
     setError(null);
     setBusy(true);
     try {
@@ -213,12 +263,61 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
       setProbe(result);
       set("base_url", result.base_url);
       setConfirmed(false);
+      return true;
     } catch (err) {
       setProbe(null);
       setError(errorMessage(err));
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+
+  const certificateOk = () => {
+    if (isHttp) return true;
+    if (form.tls_mode === "pinned") return Boolean(fingerprint) && (!needsProbe || confirmed);
+    return probe ? probe.trusted_by_system : !urlChanged;
+  };
+
+  /** Weiter im Assistenten – prüft jeweils nur den aktuellen Schritt. */
+  const next = async () => {
+    setError(null);
+    if (step === 0) {
+      if (!form.base_url.trim()) {
+        setError("Bitte die Adresse eintragen.");
+        return;
+      }
+      if (!form.name.trim()) {
+        let host = form.base_url.trim();
+        try { host = new URL(host).hostname; } catch { /* Adresse wird beim Speichern geprüft */ }
+        set("name", `${SOURCE_KIND_LABEL[form.kind]} ${host}`.slice(0, 100));
+      }
+      if (isHttp) {
+        setStep(2);
+        return;
+      }
+      if (await runProbe()) setStep(1);
+      return;
+    }
+    if (step === 1) {
+      if (!certificateOk()) {
+        setError(form.tls_mode === "pinned" ? "Bitte den Fingerabdruck vergleichen und bestätigen." : "Das Zertifikat ist für die System-CAs nicht vertrauenswürdig.");
+        return;
+      }
+      setStep(2);
+      return;
+    }
+    if (step === 2) {
+      if (!form.token_id.trim() || !form.token_secret.trim()) {
+        setError("Bitte Token-ID und Geheimnis eintragen.");
+        return;
+      }
+      setStep(3);
+    }
+  };
+  const back = () => {
+    setError(null);
+    setStep((s) => (s === 2 && isHttp ? 0 : Math.max(0, s - 1)));
   };
 
   const submit = async (event: FormEvent) => {
@@ -246,11 +345,22 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
         await api.patch<Source>(`/discovery/sources/${existing.id}`, body, {
           headers: { "If-Match": `"${existing.version}"` },
         });
+        await queryClient.invalidateQueries({ queryKey: ["discovery"] });
+        navigate("/discovery");
       } else {
-        await api.post<Source>("/discovery/sources", { ...body, kind: form.kind });
+        const created = await api.post<Source>("/discovery/sources", { ...body, kind: form.kind });
+        let notice = `Quelle „${created.name}“ angelegt.`;
+        if (created.enabled) {
+          try {
+            await api.post(`/discovery/sources/${created.id}/run`);
+            notice += " Die erste Abfrage läuft; neue Funde erscheinen gleich in der Freigabeliste.";
+          } catch (err) {
+            notice += ` Die erste Abfrage ließ sich nicht starten: ${errorMessage(err)}`;
+          }
+        }
+        await queryClient.invalidateQueries({ queryKey: ["discovery"] });
+        navigate("/discovery", { state: { notice } });
       }
-      await queryClient.invalidateQueries({ queryKey: ["discovery"] });
-      navigate("/discovery");
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -259,8 +369,21 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-6" noValidate>
+    <form
+      onSubmit={(e) => {
+        if (wizard && step < 3) {
+          e.preventDefault();
+          void next();
+          return;
+        }
+        void submit(e);
+      }}
+      className="flex flex-col gap-6"
+      noValidate
+    >
+      {wizard && <Steps step={step} />}
       {error && <Alert>{error}</Alert>}
+      {show(0) && (
       <Card title="Verbindung">
         <div className="grid gap-4 sm:grid-cols-2 items-end">
           <Select label="Art" value={form.kind} disabled={!!existing} onChange={(e) => changeKind(e.target.value as SourceKind)}>
@@ -284,15 +407,23 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
             inputMode="url"
             autoComplete="off"
           />
-          <div className="flex items-end">
-            <Button variant="secondary" onClick={runProbe} disabled={busy || !form.base_url.trim() || isHttp}>
-              Zertifikat prüfen
-            </Button>
-          </div>
+          {!wizard && (
+            <div className="flex items-end">
+              <Button variant="secondary" onClick={() => void runProbe()} disabled={busy || !form.base_url.trim() || isHttp}>
+                Zertifikat prüfen
+              </Button>
+            </div>
+          )}
         </div>
+        {wizard && (
+          <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">
+            „Weiter“ verbindet sich mit der Adresse und liest das Zertifikat aus. Der Name ist optional.
+          </p>
+        )}
       </Card>
+      )}
 
-      {isHttp ? (
+      {(show(1) || (wizard && step === 0 && isHttp)) && (isHttp ? (
         <Alert kind="warning">
           Die Verbindung zu Home Assistant ist unverschlüsselt. Das Token wird im Klartext übertragen und kann im Netz
           mitgelesen werden. Nutze HTTPS, wenn Home Assistant es anbietet.
@@ -318,7 +449,7 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
           {form.tls_mode === "pinned" && probe && (
             <>
               <p>
-                Vergleichen Sie den Fingerabdruck mit dem Wert auf dem Server (Oberfläche: Knoten → System → Zertifikate,
+                Vergleiche den Fingerabdruck mit dem Wert auf dem Server (Oberfläche: Knoten → System → Zertifikate,
                 oder auf der Konsole):
               </p>
               <code className="block break-all rounded bg-slate-100 p-2 font-mono text-xs dark:bg-slate-900">{fingerprintCommand(form.kind)}</code>
@@ -341,8 +472,9 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
           )}
         </div>
       </Card>
-      )}
+      ))}
 
+      {show(2) && (
       <Card title="API-Token (nur lesend)">
         <div className="grid gap-4 sm:grid-cols-2 items-end">
           <Field
@@ -369,8 +501,8 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
             required={!existing}
           />
         </div>
-        <details className="mt-4 text-sm">
-          <summary className="cursor-pointer font-medium">So legen Sie das Token an</summary>
+        <details className="mt-4 text-sm" open={wizard}>
+          <summary className="cursor-pointer font-medium">So legst du das Token an</summary>
           <p className="mt-2">
             {form.kind === "opnsense" || form.kind === "homeassistant"
               ? `In der Oberfläche von ${SOURCE_KIND_LABEL[form.kind]}:`
@@ -397,7 +529,23 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
           )}
         </details>
       </Card>
+      )}
 
+      {wizard && step === 3 && (
+        <Card title="Zusammenfassung">
+          <dl className="divide-y divide-slate-200 dark:divide-slate-800">
+            <DetailRow label="Art">{SOURCE_KIND_LABEL[form.kind]}</DetailRow>
+            <DetailRow label="Name">{form.name}</DetailRow>
+            <DetailRow label="Adresse">{form.base_url}</DetailRow>
+            <DetailRow label="Zertifikat">
+              {isHttp ? "keins (HTTP)" : form.tls_mode === "pinned" ? <span className="break-all font-mono text-xs">{fingerprint}</span> : "Prüfung über System-CAs"}
+            </DetailRow>
+            <DetailRow label="Token">{form.token_id}</DetailRow>
+          </dl>
+        </Card>
+      )}
+
+      {show(3) && (
       <Card title="Ablauf">
         <div className="flex flex-col gap-4">
           <Field
@@ -418,10 +566,16 @@ function SourceForm({ existing }: { existing: Source | undefined }) {
           />
         </div>
       </Card>
+      )}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={busy}>{existing ? "Speichern" : "Anlegen"}</Button>
-        <Button variant="secondary" onClick={() => navigate("/discovery")}>Abbrechen</Button>
+        {wizard && step > 0 && <Button variant="secondary" onClick={back} disabled={busy}>Zurück</Button>}
+        {wizard && step < 3 ? (
+          <Button type="submit" disabled={busy}>{busy ? "Verbinde …" : "Weiter"}</Button>
+        ) : (
+          <Button type="submit" disabled={busy}>{existing ? "Speichern" : "Anlegen und abfragen"}</Button>
+        )}
+        <Button variant="ghost" onClick={() => navigate("/discovery")}>Abbrechen</Button>
       </div>
     </form>
   );
@@ -480,18 +634,45 @@ function LinkPicker({ candidate, onDone }: { candidate: Candidate; onDone: (asse
   );
 }
 
+function candidateId(c: Candidate): string | null {
+  const vmid = c.facts["pve.vmid"];
+  if (typeof vmid !== "number" && typeof vmid !== "string") return null;
+  const label = c.asset_type === "lxc" ? "CT" : c.asset_type === "vm" ? "VM" : "ID";
+  const node = typeof c.facts["pve.node"] === "string" ? ` auf ${c.facts["pve.node"]}` : "";
+  return `${label} ${vmid}${node}`;
+}
+
+/** Kurzbeschreibung eines Fundes in einer Zeile: ID, Adressen, Quelle. */
+function CandidateFacts({ c }: { c: Candidate }) {
+  const id = candidateId(c);
+  return (
+    <p className="text-sm text-slate-600 dark:text-slate-400">
+      {[id, c.addresses.join(", ") || null, c.hostname && c.hostname !== c.name ? c.hostname : null, `Quelle: ${c.source_name}`]
+        .filter(Boolean)
+        .join(" · ")}
+      {c.macs.length > 0 && <span className="block font-mono text-xs">{c.macs.join(", ")}</span>}
+    </p>
+  );
+}
+
 export function CandidatesPage() {
   const { me } = useAuth();
   const admin = me?.role === "admin";
   const queryClient = useQueryClient();
   const [view, setView] = useState<"pending" | "ignored">("pending");
   const [linking, setLinking] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string> | null>(null);
   const [message, setMessage] = useState<{ kind: "error" | "success"; text: string } | null>(null);
   const candidates = useQuery({
     queryKey: ["discovery", "candidates", view],
     queryFn: () => api.get<Candidate[]>("/discovery/candidates", { query: { status: view } }),
   });
+
+  const refresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["discovery"] });
+    await queryClient.invalidateQueries({ queryKey: ["system", "summary"] });
+    await queryClient.invalidateQueries({ queryKey: ["assets"] });
+  };
 
   const act = async (action: () => Promise<unknown>, success: string) => {
     setMessage(null);
@@ -499,23 +680,25 @@ export function CandidatesPage() {
       await action();
       setLinking(null);
       setMessage({ kind: "success", text: success });
-      await queryClient.invalidateQueries({ queryKey: ["discovery"] });
-      await queryClient.invalidateQueries({ queryKey: ["system", "summary"] });
+      await refresh();
     } catch (err) {
       setMessage({ kind: "error", text: errorMessage(err) });
     }
   };
 
   const items = candidates.data ?? [];
-  const selectable = admin && view === "pending";
-  const chosen = items.filter((c) => selected.has(c.id)).map((c) => c.id);
-  const toggle = (id: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  // Eindeutig: kein vorhandenes Asset mit gleicher MAC- oder IP-Adresse – gefahrlos übernehmbar.
+  const unique = items.filter((c) => !c.suggested_asset);
+  const review = items.filter((c) => c.suggested_asset);
+  // Vorauswahl: alle eindeutigen Funde, bis der Benutzer selbst wählt.
+  const chosenSet = selected ?? new Set(unique.map((c) => c.id));
+  const chosen = unique.filter((c) => chosenSet.has(c.id)).map((c) => c.id);
+  const toggle = (id: string) => {
+    const next = new Set(chosenSet);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelected(next);
+  };
 
   const bulk = async (action: "accept" | "ignore", ids: string[]) => {
     if (ids.length === 0) return;
@@ -525,15 +708,13 @@ export function CandidatesPage() {
       const ok = results.filter((r) => r.ok).length;
       const failed = results.filter((r) => !r.ok);
       const verb = action === "accept" ? "übernommen" : "ignoriert";
-      setSelected(new Set());
+      setSelected(null);
       setMessage(
         failed.length
           ? { kind: "error", text: `${ok} ${verb}, ${failed.length} fehlgeschlagen: ${failed.map((r) => `${r.name ?? r.id}: ${r.error}`).join("; ")}` }
           : { kind: "success", text: `${ok} Fund(e) ${verb}.` },
       );
-      await queryClient.invalidateQueries({ queryKey: ["discovery"] });
-      await queryClient.invalidateQueries({ queryKey: ["system", "summary"] });
-      await queryClient.invalidateQueries({ queryKey: ["assets"] });
+      await refresh();
     } catch (err) {
       setMessage({ kind: "error", text: errorMessage(err) });
     }
@@ -541,111 +722,167 @@ export function CandidatesPage() {
 
   return (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">Freigabeliste</h1>
-<div className="flex">
-      <Select label="Anzeigen" value={view} onChange={(e) => { setView(e.target.value as "pending" | "ignored"); setSelected(new Set()); }}>
-        <option value="pending">Neue Funde</option>
-        <option value="ignored">Ignorierte Funde</option>
-      </Select>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Freigabeliste</h1>
+        <div role="tablist" aria-label="Ansicht" className="flex gap-1">
+          {(["pending", "ignored"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              aria-selected={view === v}
+              onClick={() => { setView(v); setSelected(null); setMessage(null); }}
+              className={`rounded-lg px-3 py-2 text-sm ${view === v ? "bg-slate-200 font-medium dark:bg-slate-800" : "hover:bg-slate-100 dark:hover:bg-slate-900"}`}
+            >
+              {v === "pending" ? "Neue Funde" : "Ignorierte"}
+            </button>
+          ))}
+        </div>
       </div>
       {message && <Alert kind={message.kind}>{message.text}</Alert>}
-      {selectable && items.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={() => setSelected(chosen.length === items.length ? new Set() : new Set(items.map((c) => c.id)))}>
-            {chosen.length === items.length ? "Auswahl aufheben" : "Alle auswählen"}
-          </Button>
-          <Button disabled={chosen.length === 0} onClick={() => bulk("accept", chosen)}>
-            Ausgewählte übernehmen ({chosen.length})
-          </Button>
-          <Button variant="ghost" disabled={chosen.length === 0} onClick={() => bulk("ignore", chosen)}>
-            Ausgewählte ignorieren
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => {
-              if (window.confirm(`Alle ${items.length} Funde als neue Assets übernehmen?`)) void bulk("accept", items.map((c) => c.id));
-            }}
-          >
-            Alle übernehmen
-          </Button>
-        </div>
-      )}
       {candidates.error && <Alert>{errorMessage(candidates.error)}</Alert>}
       {candidates.data?.length === 0 && (
         <p className="text-sm text-slate-600 dark:text-slate-400">
-          {view === "pending" ? "Keine neuen Funde." : "Keine ignorierten Funde."}
+          {view === "pending" ? "Keine neuen Funde – alles ist übernommen oder zugeordnet." : "Keine ignorierten Funde."}
         </p>
       )}
-      <ul className="flex flex-col gap-3">
-        {items.map((c) => (
-          <li key={c.id} className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                {selectable && (
+
+      {view === "pending" && unique.length > 0 && (
+        <Card
+          title={`Eindeutige Funde (${unique.length})`}
+          actions={
+            admin && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  onClick={async () => {
+                    if (!(await confirmDialog({ title: `${unique.length} eindeutige Funde übernehmen?`, message: "Für jeden Fund wird ein neues Asset angelegt. Keiner davon passt zu einem vorhandenen Asset.", confirmLabel: "Alle übernehmen" }))) return;
+                    await bulk("accept", unique.map((c) => c.id));
+                  }}
+                >
+                  Alle eindeutigen übernehmen ({unique.length})
+                </Button>
+              </div>
+            )
+          }
+        >
+          <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">
+            Diese Funde passen zu keinem vorhandenen Asset und sind vorausgewählt. Soll das künftig ohne Freigabe
+            geschehen, schalte in der Quelle „Neue Funde automatisch übernehmen“ ein.
+          </p>
+          {admin && (
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setSelected(chosen.length === unique.length ? new Set() : new Set(unique.map((c) => c.id)))}>
+                {chosen.length === unique.length ? "Auswahl aufheben" : "Alle auswählen"}
+              </Button>
+              <Button size="sm" disabled={chosen.length === 0} onClick={() => bulk("accept", chosen)}>
+                Ausgewählte übernehmen ({chosen.length})
+              </Button>
+              <Button variant="ghost" size="sm" disabled={chosen.length === 0} onClick={() => bulk("ignore", chosen)}>
+                Ausgewählte ignorieren
+              </Button>
+            </div>
+          )}
+          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            {unique.map((c) => (
+              <li key={c.id} className="flex items-start gap-3 py-2.5">
+                {admin && (
                   <input
                     type="checkbox"
-                    className="h-5 w-5"
+                    className="mt-1 h-4 w-4"
                     aria-label={`${c.name} auswählen`}
-                    checked={selected.has(c.id)}
+                    checked={chosenSet.has(c.id)}
                     onChange={() => toggle(c.id)}
                   />
                 )}
-                <h2 className="text-lg font-medium">{c.name}</h2>
-              </div>
-              <Badge tone="info">{CANDIDATE_TYPE_LABEL[c.asset_type] ?? c.asset_type}</Badge>
-            </div>
-            <dl className="mt-2 divide-y divide-slate-200 dark:divide-slate-800">
-              <DetailRow label="Quelle">{c.source_name}</DetailRow>
-              {(typeof c.facts["pve.vmid"] === "number" || typeof c.facts["pve.vmid"] === "string") && (
-                <DetailRow label={c.asset_type === "lxc" ? "Container-ID" : c.asset_type === "vm" ? "VM-ID" : "ID"}>
-                  <span className="font-mono">{String(c.facts["pve.vmid"])}</span>
-                  {typeof c.facts["pve.node"] === "string" && (
-                    <span className="ml-2 text-xs text-slate-600 dark:text-slate-400">auf {c.facts["pve.node"]}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-2 font-medium">
+                    {c.name}
+                    <Badge tone="info">{CANDIDATE_TYPE_LABEL[c.asset_type] ?? c.asset_type}</Badge>
+                  </p>
+                  <CandidateFacts c={c} />
+                  {linking === c.id && (
+                    <LinkPicker
+                      candidate={c}
+                      onDone={(assetId) => act(() => api.post(`/discovery/candidates/${c.id}/link`, { asset_id: assetId }), `„${c.name}“ zugeordnet.`)}
+                    />
                   )}
-                </DetailRow>
-              )}
-              {c.hostname && <DetailRow label="Hostname">{c.hostname}</DetailRow>}
-              <DetailRow label="IP-Adressen">{c.addresses.join(", ") || "–"}</DetailRow>
-              <DetailRow label="MAC-Adressen"><span className="font-mono text-xs">{c.macs.join(", ") || "–"}</span></DetailRow>
-              {typeof c.facts["pve.status"] === "string" && <DetailRow label="Zustand">{c.facts["pve.status"]}</DetailRow>}
-              <DetailRow label="Zuletzt gesehen">{formatDateTime(c.last_seen_at)}</DetailRow>
-            </dl>
-            {c.suggested_asset && (
-              <p className="mt-2 text-sm">
-                Passt möglicherweise zu{" "}
-                <Link to={`/assets/${c.suggested_asset.id}`} className="text-sky-700 underline dark:text-sky-400">{c.suggested_asset.name}</Link>{" "}
-                ({c.suggestion_reason}).
-              </p>
-            )}
-            {admin && view === "pending" && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button onClick={() => act(() => api.post(`/discovery/candidates/${c.id}/accept`), `„${c.name}“ als neues Asset übernommen.`)}>
-                  Als neues Asset übernehmen
-                </Button>
-                <Button variant="secondary" onClick={() => setLinking(linking === c.id ? null : c.id)}>
-                  Vorhandenem Asset zuordnen
-                </Button>
-                <Button variant="ghost" onClick={() => act(() => api.post(`/discovery/candidates/${c.id}/ignore`), `„${c.name}“ wird ignoriert.`)}>
-                  Ignorieren
-                </Button>
+                </div>
+                {admin && (
+                  <Button variant="ghost" size="sm" onClick={() => setLinking(linking === c.id ? null : c.id)}>
+                    Zuordnen …
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {view === "pending" && review.length > 0 && (
+        <Card title={`Bitte prüfen (${review.length})`}>
+          <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">
+            Diese Funde ähneln einem vorhandenen Asset (gleiche MAC- oder IP-Adresse). Meist ist es dasselbe Gerät –
+            dann zuordnen, damit kein Doppel entsteht.
+          </p>
+          <ul className="flex flex-col gap-3">
+            {review.map((c) => { const match = c.suggested_asset; return match && (
+              <li key={c.id} className="rounded-lg border border-amber-300 bg-amber-50/50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
+                <p className="flex flex-wrap items-center gap-2 font-medium">
+                  {c.name}
+                  <Badge tone="info">{CANDIDATE_TYPE_LABEL[c.asset_type] ?? c.asset_type}</Badge>
+                </p>
+                <CandidateFacts c={c} />
+                <p className="mt-2 text-sm">
+                  Passt zu{" "}
+                  <Link to={`/assets/${match.id}`} className="font-medium text-sky-700 underline dark:text-sky-400">{match.name}</Link>{" "}
+                  ({c.suggestion_reason}).
+                </p>
+                {admin && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button onClick={() => act(() => api.post(`/discovery/candidates/${c.id}/link`, { asset_id: match.id }), `„${c.name}“ ${match.name} zugeordnet.`)}>
+                      {match.name} zuordnen
+                    </Button>
+                    <Button variant="secondary" onClick={() => act(() => api.post(`/discovery/candidates/${c.id}/accept`), `„${c.name}“ als neues Asset übernommen.`)}>
+                      Als neues Asset übernehmen
+                    </Button>
+                    <Button variant="ghost" onClick={() => setLinking(linking === c.id ? null : c.id)}>Anderem Asset zuordnen</Button>
+                    <Button variant="ghost" onClick={() => act(() => api.post(`/discovery/candidates/${c.id}/ignore`), `„${c.name}“ wird ignoriert.`)}>
+                      Ignorieren
+                    </Button>
+                  </div>
+                )}
+                {linking === c.id && (
+                  <LinkPicker
+                    candidate={c}
+                    onDone={(assetId) => act(() => api.post(`/discovery/candidates/${c.id}/link`, { asset_id: assetId }), `„${c.name}“ zugeordnet.`)}
+                  />
+                )}
+              </li>
+            ); })}
+          </ul>
+        </Card>
+      )}
+
+      {view === "ignored" && items.length > 0 && (
+        <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+          {items.map((c) => (
+            <li key={c.id} className="flex flex-wrap items-start justify-between gap-2 px-4 py-3">
+              <div className="min-w-0">
+                <p className="flex flex-wrap items-center gap-2 font-medium">
+                  {c.name}
+                  <Badge tone="info">{CANDIDATE_TYPE_LABEL[c.asset_type] ?? c.asset_type}</Badge>
+                </p>
+                <CandidateFacts c={c} />
               </div>
-            )}
-            {admin && view === "ignored" && (
-              <div className="mt-3">
-                <Button variant="secondary" onClick={() => act(() => api.post(`/discovery/candidates/${c.id}/restore`), `„${c.name}“ ist wieder in der Freigabeliste.`)}>
+              {admin && (
+                <Button variant="secondary" size="sm" onClick={() => act(() => api.post(`/discovery/candidates/${c.id}/restore`), `„${c.name}“ ist wieder in der Freigabeliste.`)}>
                   Wieder anzeigen
                 </Button>
-              </div>
-            )}
-            {linking === c.id && (
-              <LinkPicker
-                candidate={c}
-                onDone={(assetId) => act(() => api.post(`/discovery/candidates/${c.id}/link`, { asset_id: assetId }), `„${c.name}“ zugeordnet.`)}
-              />
-            )}
-          </li>
-        ))}
-      </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }

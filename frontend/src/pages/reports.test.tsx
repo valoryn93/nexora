@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App, { createQueryClient } from "../App";
@@ -25,25 +25,37 @@ describe("Berichte", () => {
       "GET /auth/me": { status: 200, body: ADMIN },
       "GET /reports": { status: 200, body: [report] },
       "POST /reports": { status: 202, body: { job_id: "j9" } },
-      "GET /jobs/j9": { status: 200, body: { job: { id: "j9", status: "succeeded", progress: 100, error: null }, logs: [] } },
+      "GET /jobs/j9": { status: 200, body: { job: { id: "j9", status: "succeeded", progress: 100, error: null, result: { report_id: "r2" } }, logs: [] } },
+      "POST /reports/bulk-delete": { status: 200, body: { deleted: 1, errors: [] } },
     });
     const user = userEvent.setup();
     renderAt("/berichte");
     const link = await screen.findByRole("link", { name: "Herunterladen" });
     expect(link).toHaveAttribute("href", "/api/v1/reports/r1/download");
+    expect(screen.getByRole("link", { name: "Ansehen" })).toHaveAttribute("href", "/api/v1/reports/r1/download?inline=true");
     expect(screen.getByText("Gesamt")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Gesamtbericht erstellen" }));
-    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ scope: "all" }));
-    // Die Seite bleibt auf „Berichte“ und meldet den Abschluss
+    await user.click(screen.getByRole("radio", { name: /Kurzfassung/ }));
+    await user.click(screen.getByRole("button", { name: "Bericht erstellen" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ scope: "all", detail: "compact" }));
+    // Die Seite bleibt auf „Berichte“, meldet den Abschluss und bietet die Vorschau an
     expect(await screen.findByText(/Bericht fertig/)).toBeInTheDocument();
     expect(window.location.pathname).toBe("/berichte");
+    expect(screen.getAllByRole("link", { name: "Ansehen" }).some((l) => l.getAttribute("href") === "/api/v1/reports/r2/download?inline=true")).toBe(true);
+
+    // Mehrfachauswahl löschen – mit eigenem Bestätigungsdialog
+    await user.click(screen.getByRole("button", { name: "Alle auswählen" }));
+    await user.click(screen.getByRole("button", { name: "Ausgewählte löschen (1)" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Löschen" }));
+    expect(await screen.findByText("1 Bericht(e) gelöscht.")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/reports/bulk-delete")?.body).toEqual({ ids: ["r1"] });
   });
 
   it("zeigt Read-only nur Downloads", async () => {
     mockApi({ "GET /auth/me": { status: 200, body: READER }, "GET /reports": { status: 200, body: [report] } });
     renderAt("/berichte");
     expect(await screen.findByRole("link", { name: "Herunterladen" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Gesamtbericht erstellen" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Bericht erstellen" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Löschen" })).not.toBeInTheDocument();
   });
 

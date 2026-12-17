@@ -110,6 +110,8 @@ async def collect(ctx: JobContext) -> dict[str, Any]:
         target.last_run_at = clock.utcnow()
         target.last_status = status
         target.last_message = message[:2000]
+        # Antwortet das Gerät, gilt es als erreichbar (Statusampel).
+        asset.last_seen_at = target.last_run_at
         await db.commit()
     await ctx.log(message)
     return {"status": status} | applied

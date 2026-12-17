@@ -4,6 +4,7 @@ import { ROLE_LABEL } from "../api/types";
 import { LogoMark, Logo } from "./Logo";
 import { useAuth } from "../auth/AuthContext";
 import { applyTheme, loadTheme, nextTheme, saveTheme, type Theme } from "../theme";
+import GlobalSearch from "./GlobalSearch";
 
 const THEME_LABEL: Record<Theme, string> = {
   system: "Design: System",
@@ -125,6 +126,7 @@ export default function Layout() {
     <div className="mx-auto flex min-h-screen max-w-5xl flex-col px-4 pb-10">
       <header className="flex flex-wrap items-center justify-between gap-3 py-4">
         <Logo />
+        <GlobalSearch />
         <div className="flex items-center gap-2">
           {me && (
             <span className="hidden text-sm text-slate-600 sm:inline dark:text-slate-400">

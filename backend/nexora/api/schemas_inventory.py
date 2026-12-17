@@ -158,8 +158,17 @@ class AssetOut(BaseModel):
         return cls.model_validate(asset, from_attributes=True)
 
 
+class AssetListItem(AssetOut):
+    """Eintrag der Assetliste mit Zusatzangaben für die Tabelle."""
+
+    primary_address: str | None = None
+    os: str | None = None
+    parent_name: str | None = None
+    health: str = "unknown"
+
+
 class AssetPage(BaseModel):
-    items: list[AssetOut]
+    items: list[AssetListItem]
     next_cursor: str | None
 
 
@@ -529,3 +538,6 @@ class InventorySummaryOut(BaseModel):
     failed_sources: int = 0
     unknown_clients: int = 0
     os_counts: dict[str, int] = {}
+    health_counts: dict[str, int] = {}
+    sources: int = 0
+    reports: int = 0

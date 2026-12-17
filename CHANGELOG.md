@@ -3,6 +3,27 @@
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
 Version 1.0.0 – 17.12.2026
+- Added: Globale Suche in der Kopfzeile (Taste „/“) über Assets, Netze, Dienste und Zugänge; Endpunkt GET /search.
+- Added: Statusampel je Asset (erreichbar, länger nicht gesehen, fehlt, unbekannt, inaktiv) in Assetliste, Asset-Kopf und Topologie; SSH- und SNMP-Abfragen zählen als Lebenszeichen.
+- Added: Übersicht mit Kreisdiagrammen „Assets nach Typ“, „Betriebssysteme“ und „Erreichbarkeit“, Kacheln für Quellen und Berichte, Karte „Erste Schritte“ für Administratoren.
+- Added: Zugang auf weitere Assets kopieren; ein hinterlegtes Passwort wird je Kopie serverseitig neu verschlüsselt (POST /access-refs/{id}/copy).
+- Added: „Alle Quellen jetzt abfragen“ (POST /discovery/run-all); laufende Abfragen werden übersprungen.
+- Added: Assistent für neue Discovery-Quellen in vier Schritten; „Anlegen und abfragen“ startet die erste Abfrage sofort.
+- Added: Berichte als Kurzfassung oder vollständig, Vorschau im Browser, Mehrfachlöschen (POST /reports/bulk-delete).
+- Added: Topologie mit Seitenleiste zum gewählten Knoten und Export als PNG.
+- Added: Wartungsaufgaben (Sitzungen und alte Jobs entfernen) unter Verwaltung › System.
+- Changed: PDF-Bericht neu gestaltet: Titelseite mit Eckdaten, Inhaltsverzeichnis, „Auf einen Blick“, Inventartabelle nach Typ, Asset-Steckbriefe mit Kopfbalken und zweispaltigen Eigenschaften.
+- Changed: Assetliste als Tabelle mit IP-Adresse, Betriebssystem, Host und „zuletzt gesehen“; Suche und Filter wirken sofort und stehen in der Adresse.
+- Changed: Clients mit Sofortsuche; der Netzwerkscan bleibt bis zum Ende auf der Seite und zeigt danach nur die gefundenen Geräte, neue hervorgehoben.
+- Changed: Freigabeliste getrennt in „Eindeutige Funde“ (vorausgewählt, ein Klick zum Übernehmen) und „Bitte prüfen“ (Zuordnung zum vorgeschlagenen Asset).
+- Changed: Asset-Detail mit fünf statt sieben Reitern (Übersicht inkl. Schnittstellen, Dokumentation, Dienste & Zugänge, Systemdaten, Historie); gewählter Reiter steht in der Adresse.
+- Changed: Jobs-Seite nur noch als Protokoll; Aktionen stehen dort, wo sie gebraucht werden. Worker-Kachel entfällt, stattdessen Warnung bei ausgefallenem Worker.
+- Changed: Eigener Bestätigungsdialog statt der Browser-Abfrage bei allen Lösch- und Rücksetzaktionen.
+- Changed: Alle Oberflächentexte in der Du-Form.
+- Fixed: Sehr lange Werte (z. B. Hosts mit über 1 000 Gästen) brachen den PDF-Bericht ab; Zellen werden gekürzt, große Tabellen untereinander gesetzt.
+- Security: Berichtsvorschau lockert die CSP nur für diese Antwort um object-src 'self'; Suche ohne Passwörter, mit maskierten Mustern; Kopieren von Zugängen nur für Admins, im Audit-Log ohne Wert.
+
+Version 1.0.0 – 17.12.2026 (vorherige Stände desselben Tages)
 - Added: Zugänge mit verschlüsseltem Passwort (AES-256-GCM); Kopieren in die Zwischenablage über das Asset oder die Zugangsliste, nur mit dem je Benutzer vergebenen Recht „Passwörter abrufen“; jeder Abruf im Audit-Log.
 - Added: Diagramme „Betriebssysteme“ und „Assets nach Typ“ auf der Übersicht.
 - Added: Seite Verwaltung › System mit Systemstatus, Programmversion und Job-Engine (vorher auf der Übersicht).

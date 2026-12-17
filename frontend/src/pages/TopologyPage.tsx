@@ -2,15 +2,17 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import cytoscape, { type Core, type ElementDefinition } from "cytoscape";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import { api, errorMessage } from "../api/client";
 import { ASSET_TYPE_LABEL, type AssetPage } from "../api/inventory";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, Field, Select } from "../components/ui";
 import { iconFor } from "./topologyIcons";
+import StatusDot, { type Health } from "../components/StatusDot";
+import type { AssetDetail } from "../api/inventory";
 import { computeLayout } from "./topologyLayout";
 
-type Node = { id: string; kind: "asset" | "network"; label: string; asset_type: string; status: string; vlans: number[] };
+type Node = { id: string; kind: "asset" | "network"; label: string; asset_type: string; status: string; health?: Health; vlans: number[] };
 type Edge = { id: string; source: string; target: string; kind: EdgeKind; label: string | null; manual_id: string | null };
 type EdgeKind = "host" | "lldp" | "fdb" | "network" | "manual";
 type Graph = { nodes: Node[]; edges: Edge[] };
@@ -83,7 +85,7 @@ function nodeDetails(graph: Graph, positions: Record<string, { x: number; y: num
   return Object.fromEntries(Object.entries(details).map(([id, lines]) => [id, lines.slice(0, 2).join("\n")]));
 }
 
-function Map({ graph, onOpen }: { graph: Graph; onOpen: (node: Node) => void }) {
+function Map({ graph, onOpen }: { graph: Graph; onOpen: (node: Node | null) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const cy = useRef<Core | null>(null);
   useEffect(() => {
@@ -107,7 +109,7 @@ function Map({ graph, onOpen }: { graph: Graph; onOpen: (node: Node) => void }) 
             accent: color,
           },
           position: positions[n.id] ?? { x: 0, y: 0 },
-          classes: [guest ? "guest" : "device", n.kind === "network" ? "network" : "", n.status === "missing" ? "missing" : ""].join(" "),
+          classes: [guest ? "guest" : "device", n.kind === "network" ? "network" : "", n.status === "missing" ? "missing" : "", n.health ? `health-${n.health}` : ""].join(" "),
         };
       }),
       ...graph.edges
@@ -167,6 +169,9 @@ function Map({ graph, onOpen }: { graph: Graph; onOpen: (node: Node) => void }) 
         },
         { selector: "node.network", style: { shape: "round-rectangle", width: 44, height: 30, "border-style": "dashed" } },
         { selector: "node.missing", style: { opacity: 0.45, "border-style": "dashed" } },
+        // Statusampel als Rahmen: rot fehlt, gelb länger nicht gesehen
+        { selector: "node.health-missing", style: { "border-width": 2, "border-color": "#dc2626" } },
+        { selector: "node.health-stale", style: { "border-width": 2, "border-color": "#f59e0b" } },
         { selector: "node:selected", style: { "border-width": 2, "border-color": "#0e7490" } },
         { selector: "node:active", style: { "overlay-opacity": 0 } },
         {
@@ -191,11 +196,20 @@ function Map({ graph, onOpen }: { graph: Graph; onOpen: (node: Node) => void }) 
       const node = graph.nodes.find((n) => n.id === event.target.id());
       if (node) onOpen(node);
     });
+    instance.on("tap", (event) => {
+      if (event.target === instance) onOpen(null);
+    });
     cy.current = instance;
-    return () => instance.destroy();
+    // Breite ändert sich, wenn die Seitenleiste erscheint: Zeichenfläche nachführen.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => instance.resize());
+    if (ref.current) observer?.observe(ref.current);
+    return () => {
+      observer?.disconnect();
+      instance.destroy();
+    };
   }, [graph, onOpen]);
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-2">
       <div
         ref={ref}
         role="img"
@@ -203,11 +217,29 @@ function Map({ graph, onOpen }: { graph: Graph; onOpen: (node: Node) => void }) 
         className="topology-canvas relative h-[70vh] w-full rounded-xl border border-slate-200 dark:border-slate-800"
       />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button variant="secondary" size="sm" onClick={() => cy.current?.fit(undefined, 40)}>Ansicht einpassen</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" onClick={() => cy.current?.fit(undefined, 40)}>Ansicht einpassen</Button>
+          <Button variant="secondary" size="sm" onClick={() => {
+            const instance = cy.current;
+            if (!instance) return;
+            const dark = document.documentElement.classList.contains("dark");
+            const blob = instance.png({ output: "blob", full: true, scale: 2, bg: dark ? "#0f172a" : "#ffffff" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `nexora-topologie-${new Date().toISOString().slice(0, 10)}.png`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+          }}>Als Bild (PNG)</Button>
+        </div>
         <ul className="flex flex-wrap gap-3 text-xs text-slate-600 dark:text-slate-400">
           <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-5 bg-sky-600" />LLDP</li>
           <li className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-5 bg-slate-300 dark:bg-slate-600" />MAC-Tabelle / Host</li>
           <li className="flex items-center gap-1.5"><span className="inline-block w-5 border-t border-dashed border-amber-600" />Manuell</li>
+          <li className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded border-2 border-amber-500" />länger nicht gesehen</li>
+          <li className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded border-2 border-red-600" />fehlt</li>
         </ul>
       </div>
     </div>
@@ -293,9 +325,58 @@ function ManualEdges({ admin }: { admin: boolean }) {
   );
 }
 
+/** Kurzinfo zum gewählten Knoten, ohne die Karte zu verlassen. */
+function NodePanel({ node, graph, names, onClose }: { node: Node; graph: Graph; names: Record<string, string>; onClose: () => void }) {
+  const asset = node.kind === "asset";
+  const detail = useQuery({
+    queryKey: ["asset", node.id],
+    queryFn: () => api.get<AssetDetail>(`/assets/${node.id}`),
+    enabled: asset,
+  });
+  const links = graph.edges.filter((e) => e.source === node.id || e.target === node.id);
+  const to = asset ? `/assets/${node.id}` : `/netze/${node.id.slice(4)}`;
+  return (
+    <aside aria-label={`Details zu ${node.label}`} className="flex flex-col gap-3 self-start rounded-xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="truncate text-base font-semibold" title={node.label}>{node.label}</h2>
+          <p className="text-slate-600 dark:text-slate-400">{asset ? ASSET_TYPE_LABEL[node.asset_type as keyof typeof ASSET_TYPE_LABEL] ?? node.asset_type : "Netz"}</p>
+        </div>
+        <Button variant="ghost" size="sm" onClick={onClose} aria-label="Details schließen">✕</Button>
+      </div>
+      {asset && node.health && <StatusDot health={node.health} withLabel />}
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+        {detail.data?.network.primary_address && (<><dt className="text-slate-600 dark:text-slate-400">Adresse</dt><dd className="font-mono text-xs">{detail.data.network.primary_address}</dd></>)}
+        {detail.data?.asset.hostname && (<><dt className="text-slate-600 dark:text-slate-400">Hostname</dt><dd>{detail.data.asset.hostname}</dd></>)}
+        {detail.data?.parent && (<><dt className="text-slate-600 dark:text-slate-400">Läuft auf</dt><dd>{detail.data.parent.name}</dd></>)}
+        {node.vlans.length > 0 && (<><dt className="text-slate-600 dark:text-slate-400">VLAN</dt><dd>{node.vlans.join(", ")}</dd></>)}
+      </dl>
+      {links.length > 0 && (
+        <div>
+          <h3 className="mb-1 font-medium">Verbindungen ({links.length})</h3>
+          <ul className="max-h-48 overflow-y-auto">
+            {links.map((e) => {
+              const other = e.source === node.id ? e.target : e.source;
+              return (
+                <li key={e.id} className="flex justify-between gap-2 py-0.5">
+                  <span className="truncate">{names[other] ?? other}</span>
+                  <span className="shrink-0 text-xs text-slate-500">{e.label ?? EDGE_LABEL[e.kind]}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      <Link to={to} className="inline-flex h-9 items-center justify-center rounded-lg bg-sky-700 px-3 text-sm font-medium text-white hover:bg-sky-800 dark:bg-sky-600">
+        {asset ? "Asset öffnen" : "Netz öffnen"}
+      </Link>
+    </aside>
+  );
+}
+
 export default function TopologyPage() {
   const { me } = useAuth();
-  const navigate = useNavigate();
+  const [selected, setSelected] = useState<Node | null>(null);
   const graph = useQuery({ queryKey: ["topology", "graph"], queryFn: () => api.get<Graph>("/topology") });
   const [kinds, setKinds] = useState<Set<EdgeKind>>(new Set(["host", "lldp", "fdb", "manual"]));
   const [showNetworks, setShowNetworks] = useState(false);
@@ -308,10 +389,7 @@ export default function TopologyPage() {
   const names = useMemo(() => Object.fromEntries((data?.nodes ?? []).map((n) => [n.id, n.label])), [data]);
   const vlans = useMemo(() => [...new Set((data?.nodes ?? []).flatMap((n) => n.vlans))].sort((a, b) => a - b), [data]);
   const types = useMemo(() => [...new Set((data?.nodes ?? []).filter((n) => n.kind === "asset").map((n) => n.asset_type))].sort(), [data]);
-  const open = useMemo(
-    () => (node: Node) => navigate(node.kind === "network" ? `/netze/${node.id.slice(4)}` : `/assets/${node.id}`),
-    [navigate],
-  );
+  const open = useMemo(() => (node: Node | null) => setSelected(node), []);
 
   const toggle = (kind: EdgeKind) =>
     setKinds((prev) => {
@@ -351,10 +429,17 @@ export default function TopologyPage() {
       </div>
       {filtered && (
         <p className="text-sm text-slate-600 dark:text-slate-400">
-          {filtered.nodes.length} Knoten, {filtered.edges.length} Verbindungen. Ein Klick auf einen Knoten öffnet das Asset.
+          {filtered.nodes.length} Knoten, {filtered.edges.length} Verbindungen. Ein Klick auf einen Knoten zeigt Details.
         </p>
       )}
-      {filtered && (asList ? <Card title="Verbindungen"><EdgeList graph={filtered} names={names} /></Card> : <Map graph={filtered} onOpen={open} />)}
+      {filtered && (asList ? (
+        <Card title="Verbindungen"><EdgeList graph={filtered} names={names} /></Card>
+      ) : (
+        <div className={`grid gap-4 ${selected ? "lg:grid-cols-[1fr_18rem]" : ""}`}>
+          <Map graph={filtered} onOpen={open} />
+          {selected && <NodePanel key={selected.id} node={selected} graph={filtered} names={names} onClose={() => setSelected(null)} />}
+        </div>
+      ))}
       <ManualEdges admin={me?.role === "admin"} />
     </>
   );

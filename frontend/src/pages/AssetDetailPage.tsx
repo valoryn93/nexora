@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import {
   ASSET_STATUS_LABEL,
@@ -17,18 +17,18 @@ import { Alert, Badge, Button, Card, DetailRow, Field, formatDateTime } from "..
 import { AccessCard, DocTab, HomeAssistantInfo, ServicesCard } from "./AssetDocs";
 import { LinksCard, NetworkCard, SnmpCard, SshCard, SystemTab } from "./AssetSystem";
 import { statusTone } from "./AssetsPage";
-import { useStartReport } from "./ReportsPage";
+import { previewUrl, useStartReport } from "./ReportsPage";
+import StatusDot, { healthOf } from "../components/StatusDot";
+import { confirmDialog } from "../components/confirm";
 
 const SSH_TYPES = ["pve_node", "pbs", "lxc", "vm", "server", "nas", "other"];
 
-type Tab = "overview" | "doc" | "services" | "system" | "network" | "facts" | "history";
+type Tab = "overview" | "doc" | "services" | "system" | "history";
 const TABS: [Tab, string][] = [
   ["overview", "Übersicht"],
   ["doc", "Dokumentation"],
   ["services", "Dienste & Zugänge"],
-  ["system", "System"],
-  ["network", "Schnittstellen"],
-  ["facts", "Eigenschaften"],
+  ["system", "Systemdaten"],
   ["history", "Historie"],
 ];
 
@@ -142,8 +142,8 @@ function InterfaceBlock({ detail, iface, admin, refresh }: { detail: AssetDetail
         {admin && (
           <Button
             variant="ghost"
-            onClick={() => {
-              if (!window.confirm(`Schnittstelle ${iface.name} mit allen Adressen löschen?`)) return;
+            onClick={async () => {
+              if (!(await confirmDialog({ title: `Schnittstelle ${iface.name} löschen?`, message: "Alle Adressen der Schnittstelle werden mitgelöscht.", confirmLabel: "Löschen", danger: true }))) return;
               void run(async () => {
                 await api.delete(`/interfaces/${iface.id}`);
                 await refresh();
@@ -328,7 +328,12 @@ export default function AssetDetailPage() {
   const admin = me?.role === "admin";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<Tab>("overview");
+  const [params, setParams] = useSearchParams();
+  // Rohdaten (alle Eigenschaften) erst auf Wunsch – die aufbereitete Ansicht steht darüber.
+  const [showFacts, setShowFacts] = useState(false);
+  const requested = params.get("bereich");
+  const tab: Tab = TABS.some(([key]) => key === requested) ? (requested as Tab) : "overview";
+  const setTab = (key: Tab) => setParams(key === "overview" ? {} : { bereich: key }, { replace: true });
   const detail = useQuery({ queryKey: ["asset", id], queryFn: () => api.get<AssetDetail>(`/assets/${id}`) });
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["asset", id] });
@@ -346,6 +351,10 @@ export default function AssetDetailPage() {
         <div>
           <p className="text-sm"><Link to="/assets" className="text-sky-700 underline dark:text-sky-400">Assets</Link></p>
           <h1 className="text-2xl font-semibold tracking-tight">{a.name}</h1>
+          <p className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-slate-600 dark:text-slate-400">
+            <StatusDot health={healthOf(a)} withLabel />
+            {a.last_seen_at && <span>zuletzt gesehen {formatDateTime(a.last_seen_at)}</span>}
+          </p>
         </div>
         {admin && (
           <div className="flex gap-2">
@@ -357,8 +366,8 @@ export default function AssetDetailPage() {
             </Link>
             <Button
               variant="danger"
-              onClick={() => {
-                if (!window.confirm(`Asset ${a.name} löschen? Schnittstellen und Adressen werden mitgelöscht, die Historie bleibt erhalten.`)) return;
+              onClick={async () => {
+                if (!(await confirmDialog({ title: `Asset ${a.name} löschen?`, message: "Schnittstellen, Adressen, Dienste und Zugänge werden mitgelöscht. Die Historie bleibt erhalten.", confirmLabel: "Löschen", danger: true }))) return;
                 void run(async () => {
                   await api.delete(`/assets/${a.id}`);
                   await queryClient.invalidateQueries({ queryKey: ["assets"] });
@@ -376,7 +385,12 @@ export default function AssetDetailPage() {
       {report.message && (
         <Alert kind={report.failed ? "error" : report.running ? "info" : "success"}>
           {report.message}{" "}
-          {!report.running && !report.failed && <Link to="/berichte" className="underline">Zu den Berichten</Link>}
+          {!report.running && !report.failed && (
+            <>
+              {report.reportId && <><a href={previewUrl(report.reportId)} target="_blank" rel="noopener noreferrer" className="underline">Ansehen</a>{" · "}</>}
+              <Link to="/berichte" className="underline">Zu den Berichten</Link>
+            </>
+          )}
         </Alert>
       )}
       <div role="tablist" aria-label="Bereiche" className="-mx-1 flex gap-1 overflow-x-auto">
@@ -393,7 +407,12 @@ export default function AssetDetailPage() {
           </button>
         ))}
       </div>
-      {tab === "overview" && <Overview detail={detail.data} />}
+      {tab === "overview" && (
+        <>
+          <Overview detail={detail.data} />
+          <NetworkTab detail={detail.data} admin={admin} refresh={refresh} />
+        </>
+      )}
       {tab === "doc" && <DocTab assetId={a.id} admin={admin} />}
       {tab === "services" && (
         <>
@@ -407,10 +426,17 @@ export default function AssetDetailPage() {
           <LinksCard assetId={a.id} />
           <SnmpCard assetId={a.id} admin={admin} />
           {SSH_TYPES.includes(a.asset_type) && <SshCard assetId={a.id} admin={admin} />}
+          {showFacts ? (
+            <FactsTab detail={detail.data} admin={admin} refresh={refresh} />
+          ) : (
+            <div>
+              <Button variant="secondary" onClick={() => setShowFacts(true)}>
+                Alle Eigenschaften anzeigen und bearbeiten ({detail.data.facts.length})
+              </Button>
+            </div>
+          )}
         </>
       )}
-      {tab === "network" && <NetworkTab detail={detail.data} admin={admin} refresh={refresh} />}
-      {tab === "facts" && <FactsTab detail={detail.data} admin={admin} refresh={refresh} />}
       {tab === "history" && <HistoryTab assetId={a.id} />}
     </>
   );

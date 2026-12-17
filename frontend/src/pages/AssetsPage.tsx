@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import {
   ASSET_STATUS_LABEL,
@@ -10,7 +10,9 @@ import {
   type AssetType,
 } from "../api/inventory";
 import { useAuth } from "../auth/AuthContext";
-import { Alert, Badge, Button, Card, Field, Select } from "../components/ui";
+import { useDebounced } from "../components/hooks";
+import StatusDot from "../components/StatusDot";
+import { Alert, Badge, Button, Field, Select, formatDateTime } from "../components/ui";
 
 export function statusTone(status: AssetStatus) {
   return ({ active: "good", inactive: "neutral", missing: "warn", retired: "neutral" } as const)[status];
@@ -18,14 +20,22 @@ export function statusTone(status: AssetStatus) {
 
 export default function AssetsPage() {
   const { me } = useAuth();
-  const [q, setQ] = useState("");
-  const [search, setSearch] = useState("");
-  const [type, setType] = useState<AssetType | "">("");
-  const [params] = useSearchParams();
-  const initialStatus = params.get("status") ?? "";
-  const [status, setStatus] = useState<AssetStatus | "">(
-    initialStatus in ASSET_STATUS_LABEL ? (initialStatus as AssetStatus) : "",
-  );
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const [q, setQ] = useState(params.get("q") ?? "");
+  const search = useDebounced(q.trim());
+  const typeParam = params.get("typ") ?? "";
+  const type = (typeParam in ASSET_TYPE_LABEL ? typeParam : "") as AssetType | "";
+  const statusParam = params.get("status") ?? "";
+  const status = (statusParam in ASSET_STATUS_LABEL ? statusParam : "") as AssetStatus | "";
+
+  // Filter stehen in der Adresse: zurück aus dem Asset landet man wieder in derselben Ansicht.
+  const setFilter = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
 
   const query = useInfiniteQuery({
     queryKey: ["assets", { search, type, status }],
@@ -37,6 +47,7 @@ export default function AssetsPage() {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
+  const filtered = Boolean(search || type || status);
 
   return (
     <>
@@ -51,67 +62,90 @@ export default function AssetsPage() {
           </Link>
         )}
       </div>
-      <Card title="Suche und Filter">
-        <form
-          className="grid gap-3 sm:grid-cols-4 sm:items-end"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setSearch(q.trim());
-          }}
-          role="search"
-        >
-          <Field
-            label="Suche"
-            hint="Name, Hostname, IP- oder MAC-Adresse"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-          <Select label="Typ" value={type} onChange={(e) => setType(e.target.value as AssetType | "")}>
-            <option value="">Alle Typen</option>
-            {Object.entries(ASSET_TYPE_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-          <Select label="Status" value={status} onChange={(e) => setStatus(e.target.value as AssetStatus | "")}>
-            <option value="">Alle</option>
-            {Object.entries(ASSET_STATUS_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-          <Button type="submit">Suchen</Button>
-        </form>
-      </Card>
+      <div role="search" className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
+        <Field
+          label="Suche"
+          hint="Name, Hostname, IP- oder MAC-Adresse"
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <Select label="Typ" value={type} onChange={(e) => setFilter("typ", e.target.value)}>
+          <option value="">Alle Typen</option>
+          {Object.entries(ASSET_TYPE_LABEL).map(([value, label]) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </Select>
+        <Select label="Status" value={status} onChange={(e) => setFilter("status", e.target.value)}>
+          <option value="">Alle</option>
+          {Object.entries(ASSET_STATUS_LABEL).map(([value, label]) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </Select>
+        {filtered && (
+          <Button variant="ghost" onClick={() => { setQ(""); setParams(new URLSearchParams(), { replace: true }); }}>
+            Zurücksetzen
+          </Button>
+        )}
+      </div>
 
       {query.error && <Alert>{errorMessage(query.error)}</Alert>}
-      <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-        {items.map((a) => (
-          <li key={a.id}>
-            <Link to={`/assets/${a.id}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-900">
-              <div>
-                <p className="font-medium">{a.name}</p>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  {ASSET_TYPE_LABEL[a.asset_type]}
-                  {a.hostname && ` · ${a.hostname}`}
-                  {a.location && ` · ${a.location}`}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {a.tags.map((t) => (
-                  <Badge key={t} tone="info">{t}</Badge>
-                ))}
-                <Badge tone={statusTone(a.status)}>{ASSET_STATUS_LABEL[a.status]}</Badge>
-              </div>
-            </Link>
-          </li>
-        ))}
-        {!query.isPending && items.length === 0 && (
-          <li className="px-4 py-6 text-sm text-slate-600">Keine Assets gefunden.</li>
-        )}
-      </ul>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600 dark:bg-slate-900 dark:text-slate-400">
+            <tr>
+              <th scope="col" className="w-8 px-3 py-2"><span className="sr-only">Zustand</span></th>
+              <th scope="col" className="px-3 py-2">Name</th>
+              <th scope="col" className="hidden px-3 py-2 sm:table-cell">Typ</th>
+              <th scope="col" className="px-3 py-2">IP-Adresse</th>
+              <th scope="col" className="hidden px-3 py-2 md:table-cell">Betriebssystem</th>
+              <th scope="col" className="hidden px-3 py-2 lg:table-cell">Läuft auf</th>
+              <th scope="col" className="hidden px-3 py-2 lg:table-cell">Zuletzt gesehen</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+            {items.map((a) => (
+              <tr
+                key={a.id}
+                className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900"
+                onClick={() => navigate(`/assets/${a.id}`)}
+              >
+                <td className="px-3 py-2"><StatusDot health={a.health ?? "unknown"} /></td>
+                <td className="px-3 py-2">
+                  <Link to={`/assets/${a.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
+                    {a.name}
+                  </Link>
+                  {(a.status !== "active" || a.tags.length > 0) && (
+                    <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
+                      {a.status !== "active" && <Badge tone={statusTone(a.status)}>{ASSET_STATUS_LABEL[a.status]}</Badge>}
+                      {a.tags.map((t) => <Badge key={t} tone="info">{t}</Badge>)}
+                    </span>
+                  )}
+                  {a.hostname && a.hostname !== a.name && (
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">{a.hostname}</span>
+                  )}
+                </td>
+                <td className="hidden px-3 py-2 text-slate-700 sm:table-cell dark:text-slate-300">{ASSET_TYPE_LABEL[a.asset_type]}</td>
+                <td className="px-3 py-2 font-mono text-xs">{a.primary_address ?? "–"}</td>
+                <td className="hidden px-3 py-2 text-slate-700 md:table-cell dark:text-slate-300">{a.os ?? "–"}</td>
+                <td className="hidden px-3 py-2 text-slate-700 lg:table-cell dark:text-slate-300">
+                  {a.parent_id && a.parent_name ? (
+                    <Link to={`/assets/${a.parent_id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>{a.parent_name}</Link>
+                  ) : "–"}
+                </td>
+                <td className="hidden px-3 py-2 text-xs text-slate-600 lg:table-cell dark:text-slate-400">{formatDateTime(a.last_seen_at)}</td>
+              </tr>
+            ))}
+            {!query.isPending && items.length === 0 && (
+              <tr>
+                <td colSpan={7} className="px-4 py-6 text-sm text-slate-600">
+                  {filtered ? "Keine Assets passen zu diesem Filter." : "Noch keine Assets. Lege eines an oder richte eine Discovery-Quelle ein."}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
       {query.hasNextPage && (
         <Button variant="secondary" onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
           Weitere laden

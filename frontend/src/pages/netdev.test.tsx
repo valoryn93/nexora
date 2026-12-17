@@ -183,7 +183,7 @@ describe("Asset: Ports und Verbindungen", () => {
     });
     const user = userEvent.setup();
     renderAt("/assets/s1");
-    await user.click(await screen.findByRole("tab", { name: "System" }));
+    await user.click(await screen.findByRole("tab", { name: "Systemdaten" }));
     expect(screen.getByText("TL-SG2008")).toBeInTheDocument();
     expect(screen.getByText("1 Tage, 1 h")).toBeInTheDocument();
     expect(screen.getByText("10 Server")).toBeInTheDocument();
@@ -199,14 +199,21 @@ describe("Asset: Ports und Verbindungen", () => {
 
 describe("OPNsense-Quelle", () => {
   it("zeigt API-Key und API-Secret statt Token", async () => {
-    mockApi({ "GET /auth/me": { status: 200, body: ADMIN } });
+    mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "POST /discovery/probe": { status: 200, body: { base_url: "https://192.168.10.1:443", fingerprint: "AA", subject: "CN=opnsense", issuer: "CN=opnsense", not_before: "2026-01-01T00:00:00Z", not_after: "2028-01-01T00:00:00Z", self_signed: true, trusted_by_system: false, system_error: null } },
+    });
     const user = userEvent.setup();
     renderAt("/discovery/neu");
     await user.selectOptions(await screen.findByLabelText("Art"), "opnsense");
+    expect(screen.getByText(/Standardport 443/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Adresse"), "https://192.168.10.1");
+    await user.click(screen.getByRole("button", { name: "Weiter" }));
+    await user.click(await screen.findByLabelText(/stimmt mit dem Wert auf dem Server überein/));
+    await user.click(screen.getByRole("button", { name: "Weiter" }));
     expect(screen.getByLabelText("API-Key")).toHaveValue("");
     expect(screen.getByLabelText("API-Secret")).toBeInTheDocument();
     expect(screen.getByText(/Diagnose: ARP-Tabelle/)).toBeInTheDocument();
-    expect(screen.getByText(/Standardport 443/)).toBeInTheDocument();
   });
 
   it("weist in der Übersicht auf unbekannte Geräte hin", async () => {

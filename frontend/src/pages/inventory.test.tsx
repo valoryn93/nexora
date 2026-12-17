@@ -35,15 +35,20 @@ describe("Assets", () => {
   it("listet und filtert Assets", async () => {
     const calls = mockApi({
       "GET /auth/me": { status: 200, body: READER },
-      "GET /assets": { status: 200, body: { items: [asset], next_cursor: null } },
+      "GET /assets": { status: 200, body: { items: [{ ...asset, primary_address: "192.168.10.2", os: "Proxmox VE", parent_name: null, health: "stale" }], next_cursor: null } },
     });
     const user = userEvent.setup();
     renderAt("/assets");
-    expect(await screen.findByText("pve01")).toBeInTheDocument();
+    const row = (await screen.findByRole("link", { name: "pve01" })).closest("tr") as HTMLElement;
+    expect(within(row).getByText("192.168.10.2")).toBeInTheDocument();
+    expect(within(row).getByText("Proxmox VE")).toBeInTheDocument();
+    expect(within(row).getByText("länger nicht gesehen")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Neues Asset" })).not.toBeInTheDocument();
+    // Sofortfilter: kein Suchknopf, Typ und Suche wirken direkt
+    expect(screen.queryByRole("button", { name: "Suchen" })).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("Suche"), "192.168");
     await user.selectOptions(screen.getByLabelText("Typ"), "lxc");
-    await user.click(screen.getByRole("button", { name: "Suchen" }));
+    expect(window.location.search).toContain("typ=lxc");
     await waitFor(() =>
       expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("q=192.168") && String(url).includes("asset_type=lxc"))).toBe(true),
     );
@@ -101,7 +106,7 @@ describe("Assets", () => {
     expect(await screen.findByText("pve01.lan")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "dns01" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Schnittstellen" }));
+    // Schnittstellen stehen jetzt in der Übersicht
     expect(screen.getByText("192.168.10.2/24")).toBeInTheDocument();
     expect(screen.getByText("auch bei anderes")).toBeInTheDocument();
     await user.type(screen.getByLabelText("IP-Adresse für vmbr0"), "10.0.0.2/8");
@@ -120,7 +125,9 @@ describe("Assets", () => {
     });
     const user = userEvent.setup();
     renderAt("/assets/a1");
-    await user.click(await screen.findByRole("tab", { name: "Eigenschaften" }));
+    await user.click(await screen.findByRole("tab", { name: "Systemdaten" }));
+    expect(window.location.search).toBe("?bereich=system");
+    await user.click(screen.getByRole("button", { name: /Alle Eigenschaften anzeigen/ }));
     await user.type(screen.getByLabelText("Schlüssel"), "hardware.ram_gb");
     await user.type(screen.getByLabelText("Wert"), "64");
     await user.click(within(screen.getByRole("form", { name: "Eigenschaft setzen" })).getByRole("button", { name: "Speichern" }));
@@ -155,7 +162,7 @@ describe("Jobs", () => {
     run_after: "2026-12-16T06:00:00Z", started_at: null, finished_at: null,
   };
 
-  it("startet einen Job und zeigt Details mit Protokoll", async () => {
+  it("zeigt das Protokoll und startet einen Job erneut", async () => {
     const calls = mockApi({
       "GET /auth/me": { status: 200, body: ADMIN },
       "GET /jobs/kinds": { status: 200, body: [{ kind: "maintenance.purge_jobs", label: "Alte Jobs entfernen", idempotent: true, manual: true }] },
@@ -167,7 +174,10 @@ describe("Jobs", () => {
     });
     const user = userEvent.setup();
     renderAt("/jobs");
-    await user.click(await screen.findByRole("button", { name: "Alte Jobs entfernen" }));
+    // Gestartet wird nicht mehr hier, sondern dort, wo der Job gebraucht wird
+    expect(await screen.findByText(/Protokoll aller Hintergrundarbeiten/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Alte Jobs entfernen" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("link", { name: /Alte Jobs entfernen/ }));
     expect(await screen.findByText("Worker antwortet nicht")).toBeInTheDocument();
     expect(screen.getByText(/nicht automatisch wiederholt/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Erneut starten" }));
@@ -187,16 +197,37 @@ describe("Jobs", () => {
 });
 
 describe("Übersicht und System", () => {
-  it("zeigt Kennzahlen und das Diagramm der Betriebssysteme", async () => {
+  it("zeigt Kennzahlen und Kreisdiagramme", async () => {
     mockApi({
       "GET /auth/me": { status: 200, body: READER },
-      "GET /system/summary": { status: 200, body: { assets_by_type: { lxc: 5, vm: 2 }, networks: 4, workers_online: 0, failed_jobs_24h: 1, os_counts: { "Debian 13": 5, Windows: 2 } } },
+      "GET /system/summary": { status: 200, body: { assets_by_type: { lxc: 5, vm: 2 }, networks: 4, workers_online: 0, failed_jobs_24h: 1, sources: 1, reports: 3, os_counts: { "Debian 13": 5, Windows: 2 }, health_counts: { ok: 6, missing: 1 } } },
     });
     renderAt("/");
-    expect(await screen.findByText("7")).toBeInTheDocument();
-    expect(screen.getByText("LXC-Container")).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: /Assets nach Typ: LXC-Container 5, Virtuelle Maschine 2/ })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /Assets je Betriebssystem: Debian 13 5, Windows 2/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Erreichbarkeit: erreichbar 6, fehlt 1/ })).toBeInTheDocument();
+    // Worker-Kachel entfällt; stattdessen ein Hinweis, wenn er nicht läuft
+    expect(screen.queryByText("Worker online")).not.toBeInTheDocument();
+    expect(screen.getByText(/Hintergrunddienst \(Worker\) läuft nicht/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /1 Job\(s\) in den letzten 24 Stunden/ })).toBeInTheDocument();
     expect(screen.queryByText("Systemstatus")).not.toBeInTheDocument();
+    // Read-only sieht keine Einrichtungsschritte
+    expect(screen.queryByText("Erste Schritte")).not.toBeInTheDocument();
+  });
+
+  it("führt Administratoren durch die ersten Schritte", async () => {
+    mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /system/summary": { status: 200, body: { assets_by_type: {}, networks: 0, workers_online: 1, failed_jobs_24h: 0, sources: 0, reports: 0 } },
+    });
+    const user = userEvent.setup();
+    renderAt("/");
+    expect(await screen.findByText("Erste Schritte")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Quelle anlegen" })).toHaveAttribute("href", "/discovery/neu");
+    expect(screen.queryByText("Fehlgeschlagene Jobs (24 h)")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Ausblenden" }));
+    expect(screen.queryByText("Erste Schritte")).not.toBeInTheDocument();
+    window.localStorage.clear();
   });
 
   it("zeigt Systemstatus und Job-Engine unter Verwaltung › System und warnt ohne Worker", async () => {
@@ -212,5 +243,6 @@ describe("Übersicht und System", () => {
     expect(screen.getAllByText(__APP_VERSION__).length).toBeGreaterThan(0);
     expect(screen.getByText("Nicht aktiv")).toBeInTheDocument();
     expect(screen.getByText(/alle 1 Tag/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Alte Jobs entfernen" })).toBeInTheDocument();
   });
 });

@@ -312,6 +312,60 @@ async def delete_access(db: AsyncSession, ref: AccessRef, actor: User, store: Se
         await store.delete(db, secret_id)
 
 
+MAX_COPY_TARGETS = 200
+
+
+async def copy_access(
+    db: AsyncSession,
+    ref: AccessRef,
+    asset_ids: list[uuid.UUID],
+    actor: User,
+    store: SecretStore,
+) -> list[AccessRef]:
+    """Legt denselben Zugang bei weiteren Assets an. Ein hinterlegtes Passwort wird je Kopie
+    neu verschlüsselt gespeichert; es verlässt dabei den Server nicht."""
+    targets = [a for a in dict.fromkeys(asset_ids) if a != ref.asset_id]
+    if not targets:
+        raise ValidationFailed("Bitte mindestens ein anderes Asset auswählen.")
+    if len(targets) > MAX_COPY_TARGETS:
+        raise ValidationFailed(f"Höchstens {MAX_COPY_TARGETS} Assets auf einmal.")
+    for asset_id in targets:
+        await _asset(db, asset_id)
+    password = (
+        await store.read(db, ref.password_secret_id, PASSWORD_PURPOSE)
+        if ref.password_secret_id
+        else None
+    )
+    created: list[AccessRef] = []
+    for asset_id in targets:
+        copy = AccessRef(
+            asset_id=asset_id,
+            name=ref.name,
+            username=ref.username,
+            url=ref.url,
+            storage_location=ref.storage_location,
+            notes=ref.notes,
+        )
+        if password is not None:
+            copy.password_secret_id = (await store.create(db, PASSWORD_PURPOSE, password)).id
+        db.add(copy)
+        created.append(copy)
+    await db.flush()
+    await audit.record(
+        db,
+        "access_ref.copied",
+        actor=actor,
+        object_type="access_ref",
+        object_id=ref.id,
+        details={
+            "name": ref.name,
+            "targets": [str(a) for a in targets],
+            "password": password is not None,
+        },
+    )
+    return created
+
+
 async def reveal_password(db: AsyncSession, ref: AccessRef, actor: User, store: SecretStore) -> str:
     """Gibt das Passwort für die Zwischenablage heraus – nur mit dem Recht des Benutzers;
     jeder Abruf steht im Audit-Log (ohne den Wert)."""

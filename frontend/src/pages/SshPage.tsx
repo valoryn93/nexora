@@ -7,6 +7,7 @@ import { ASSET_TYPE_LABEL } from "../api/inventory";
 import { SSH_STATUS_LABEL, sshTone, type Identity, type Setup, type SshSettings, type Target } from "../api/ssh";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, DetailRow, Field, formatDateTime } from "../components/ui";
+import { confirmDialog } from "../components/confirm";
 
 function download(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/x-shellscript" }));
@@ -21,7 +22,7 @@ function IdentityCard({ admin, onError }: { admin: boolean; onError: (m: string 
   const queryClient = useQueryClient();
   const identity = useQuery({ queryKey: ["ssh", "identity"], queryFn: () => api.get<Identity | null>("/ssh/identity") });
   const create = async (rotate: boolean) => {
-    if (rotate && !window.confirm("Schlüssel wechseln? Danach muss das Setup-Skript auf allen Zielen erneut ausgeführt werden.")) return;
+    if (rotate && !(await confirmDialog({ title: "Schlüssel wechseln?", message: "Danach muss das Setup-Skript auf allen Zielen erneut ausgeführt werden.", confirmLabel: "Schlüssel wechseln", danger: true }))) return;
     onError(null);
     try {
       await api.post("/ssh/identity", { rotate });
@@ -185,11 +186,11 @@ export default function SshPage() {
       return `${chosen.length} Ziel(e) ${enabled ? "eingeschaltet" : "ausgeschaltet"}.`;
     });
 
-  const confirmKeys = () => {
+  const confirmKeys = async () => {
     const pending = chosen.filter((t) => t.pending_fingerprint);
     if (pending.length === 0) return;
-    const list = pending.map((t) => `${t.asset.name}: ${t.pending_fingerprint}`).join("\n");
-    if (!window.confirm(`Diese Hostkeys bestätigen? Bitte vorher mit den Systemen vergleichen.\n\n${list}`)) return;
+    const list = pending.map((t) => `${t.asset.name}: ${t.pending_fingerprint}`);
+    if (!(await confirmDialog({ title: "Diese Hostkeys bestätigen?", message: "Bitte vorher mit den Systemen vergleichen.", details: list, confirmLabel: "Bestätigen" }))) return;
     void act(async () => {
       const results = await api.post<{ asset_id: string; ok: boolean; error: string | null }[]>("/ssh/hostkeys/confirm", {
         items: pending.map((t) => ({ asset_id: t.asset.id, fingerprint: t.pending_fingerprint })),
