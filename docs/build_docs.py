@@ -19,7 +19,10 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
+    HRFlowable,
     PageBreak,
     Paragraph,
     Preformatted,
@@ -29,6 +32,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 from reportlab.platypus.tableofcontents import TableOfContents
+from reportlab.graphics.shapes import Drawing, Line, Polygon, Rect, String
 
 from nexora import __version__
 from nexora.api.app import create_app
@@ -38,49 +42,99 @@ from nexora.reports.pdf import BOLD, FONT
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "Nexora-Dokumentation.pdf"
-ACCENT = colors.HexColor("#0369a1")
-GRID = colors.HexColor("#cbd5e1")
+from nexora.reports.pdf import UNICODE
 
-base = ParagraphStyle("b", fontName=FONT, fontSize=9.5, leading=13.5, spaceAfter=4)
+if UNICODE:
+    # <b> im Fließtext auf die fette DejaVu-Schrift abbilden
+    pdfmetrics.registerFontFamily(FONT, normal=FONT, bold=BOLD, italic=FONT, boldItalic=BOLD)
+
+MONO = "Courier"
+_mono = Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf")
+if _mono.is_file():
+    pdfmetrics.registerFont(TTFont("NexoraMono", str(_mono)))
+    MONO = "NexoraMono"
+
+# Farben (Schiefer und Petrol, gut lesbar auch im Schwarzweißdruck)
+INK = colors.HexColor("#0f172a")
+MUTED = colors.HexColor("#64748b")
+ACCENT = colors.HexColor("#0e7490")
+ACCENT_DARK = colors.HexColor("#164e63")
+ACCENT_LIGHT = colors.HexColor("#ecfeff")
+RULE = colors.HexColor("#cbd5e1")
+ZEBRA = colors.HexColor("#f8fafc")
+CODE_BG = colors.HexColor("#0f172a")
+CODE_FG = colors.HexColor("#e2e8f0")
+
+base = ParagraphStyle("b", fontName=FONT, fontSize=9.5, leading=14, spaceAfter=5, textColor=INK)
 S = {
     "body": base,
-    "small": ParagraphStyle("s", parent=base, fontSize=8, leading=10.5),
-    "cell": ParagraphStyle("c", parent=base, fontSize=8, leading=10, spaceAfter=0),
-    "cellb": ParagraphStyle("cb", parent=base, fontName=BOLD, fontSize=8, leading=10, spaceAfter=0),
-    "h1": ParagraphStyle("h1", parent=base, fontName=BOLD, fontSize=16, leading=20, spaceBefore=4,
-                         spaceAfter=10, textColor=ACCENT),
+    "small": ParagraphStyle("s", parent=base, fontSize=8, leading=10.5, textColor=MUTED),
+    "cell": ParagraphStyle("c", parent=base, fontSize=8.2, leading=10.6, spaceAfter=0),
+    "cellh": ParagraphStyle("ch", parent=base, fontName=BOLD, fontSize=8.2, leading=10.6,
+                            spaceAfter=0, textColor=colors.white),
+    "kicker": ParagraphStyle("k", parent=base, fontName=BOLD, fontSize=9, leading=11,
+                             textColor=ACCENT, spaceAfter=2),
+    "h1": ParagraphStyle("h1", parent=base, fontName=BOLD, fontSize=20, leading=24,
+                         spaceAfter=4, textColor=INK),
     "h2": ParagraphStyle("h2", parent=base, fontName=BOLD, fontSize=11.5, leading=15,
-                         spaceBefore=8, spaceAfter=4),
-    "bullet": ParagraphStyle("bl", parent=base, leftIndent=12, bulletIndent=2, spaceAfter=2),
-    "code": ParagraphStyle("code", fontName="Courier", fontSize=7.8, leading=9.6,
-                           backColor=colors.HexColor("#f1f5f9"), leftIndent=4, rightIndent=4,
-                           spaceBefore=3, spaceAfter=6, borderPadding=4),
-    "title": ParagraphStyle("t", parent=base, fontName=BOLD, fontSize=30, leading=36),
-    "sub": ParagraphStyle("st", parent=base, fontSize=13, leading=18,
-                          textColor=colors.HexColor("#475569")),
-    "toc1": ParagraphStyle("toc1", parent=base, fontSize=10, leftIndent=0, spaceAfter=1),
+                         spaceBefore=10, spaceAfter=5, textColor=ACCENT_DARK),
+    "bullet": ParagraphStyle("bl", parent=base, leftIndent=13, bulletIndent=2, spaceAfter=3,
+                             bulletColor=ACCENT, bulletFontName=BOLD, bulletFontSize=11),
+    "code": ParagraphStyle("code", fontName=MONO, fontSize=7.8, leading=10,
+                           textColor=CODE_FG),
+    "note": ParagraphStyle("n", parent=base, fontSize=9, leading=13, spaceAfter=0),
+    "noteh": ParagraphStyle("nh", parent=base, fontName=BOLD, fontSize=9, leading=12,
+                            spaceAfter=2, textColor=ACCENT_DARK),
+    "toc1": ParagraphStyle("toc1", parent=base, fontSize=10.5, leading=19, spaceAfter=0),
+    "toch": ParagraphStyle("toch", parent=base, fontName=BOLD, fontSize=20, leading=24,
+                           spaceAfter=14),
+    "fact": ParagraphStyle("f", parent=base, fontName=BOLD, fontSize=18, leading=20,
+                           textColor=ACCENT, spaceAfter=0),
+    "factl": ParagraphStyle("fl", parent=base, fontSize=8, leading=10, textColor=MUTED,
+                            spaceAfter=0),
 }
 
 
 class Doc(SimpleDocTemplate):
+    """Merkt sich den aktuellen Kapiteltitel für die Kopfzeile und füllt das Inhaltsverzeichnis."""
+
+    # Seite → Kapitel; bleibt über die Durchläufe von multiBuild erhalten
+    chapters: dict[int, str] = {}
+
     def afterFlowable(self, flowable: Any) -> None:  # noqa: N802 - ReportLab-API
         if isinstance(flowable, Paragraph) and flowable.style.name == "h1":
-            self.notify("TOCEntry", (0, flowable.getPlainText(), self.page))
+            self.chapters[self.page] = flowable.getPlainText()
+            self.notify("TOCEntry", (0, getattr(flowable, "toc_text", flowable.getPlainText()),
+                                     self.page))
+
+    def chapter_for(self, page: int) -> str:
+        starts = [p for p in self.chapters if p <= page]
+        return self.chapters[max(starts)] if starts else ""
 
 
 def md(text: str) -> str:
     """Kleine Auszeichnung für Fließtext: **fett**, `code`."""
     out = escape(text)
     out = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", out)
-    return re.sub(r"`([^`]+)`", r'<font face="Courier">\1</font>', out)
+    return re.sub(r"`([^`]+)`", rf'<font face="{MONO}" color="#155e75">\1</font>', out)
 
 
 flow: list[Any] = []
 
 
 def h1(text: str) -> None:
+    """Kapitelanfang: neue Seite, Kapitelnummer als Kicker, Titel, Akzentlinie."""
     flow.append(PageBreak())
-    flow.append(Paragraph(escape(text), S["h1"]))
+    number, _, title = text.partition(" ")
+    if number.isdigit():
+        flow.append(Paragraph(f"KAPITEL {number}", S["kicker"]))
+    else:
+        title = text
+    heading = Paragraph(escape(title if number.isdigit() else text), S["h1"])
+    heading.toc_text = f"{number}   {title}" if number.isdigit() else text
+    flow.append(heading)
+    flow.append(HRFlowable(width=28 * mm, thickness=2.5, color=ACCENT, hAlign="LEFT",
+                           spaceBefore=2, spaceAfter=12))
 
 
 def h2(text: str) -> None:
@@ -97,20 +151,128 @@ def bullets(items: list[str]) -> None:
 
 
 def code(text: str) -> None:
-    flow.append(Preformatted(text.strip("\n"), S["code"]))
+    block = Table([[Preformatted(text.strip("\n"), S["code"])]], colWidths=[170 * mm])
+    block.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), CODE_BG),
+        ("LEFTPADDING", (0, 0), (-1, -1), 9),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ("ROUNDEDCORNERS", [3, 3, 3, 3]),
+    ]))
+    flow.append(block)
+    flow.append(Spacer(1, 3 * mm))
+
+
+def note(title: str, text: str) -> None:
+    """Hervorgehobener Hinweis mit Akzentbalken links."""
+    box = Table([[[Paragraph(escape(title), S["noteh"]), Paragraph(md(text), S["note"])]]],
+                colWidths=[170 * mm])
+    box.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), ACCENT_LIGHT),
+        ("LINEBEFORE", (0, 0), (0, -1), 3, ACCENT),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+    ]))
+    flow.append(Spacer(1, 1 * mm))
+    flow.append(box)
+    flow.append(Spacer(1, 4 * mm))
+
+
+def architecture() -> Drawing:
+    """Architekturbild: Browser → Caddy → API/Worker → PostgreSQL, Worker → Quellen."""
+    d = Drawing(170 * mm, 96 * mm)
+    W = 170 * mm
+
+    def box(x: float, y: float, w: float, h: float, title: str, sub: str, fill: Any,
+            fg: Any = INK) -> None:
+        d.add(Rect(x, y, w, h, rx=5, ry=5, fillColor=fill, strokeColor=None))
+        d.add(String(x + w / 2, y + h / 2 + 2, title, fontName=BOLD, fontSize=9.5,
+                     fillColor=fg, textAnchor="middle"))
+        d.add(String(x + w / 2, y + h / 2 - 9, sub, fontName=FONT, fontSize=7,
+                     fillColor=fg if fg != INK else MUTED, textAnchor="middle"))
+
+    def arrow(x1: float, y1: float, x2: float, y2: float, label: str = "") -> None:
+        d.add(Line(x1, y1, x2, y2, strokeColor=ACCENT, strokeWidth=1.3))
+        # Pfeilspitze (senkrecht nach unten oder waagerecht)
+        if x1 == x2:
+            sign = -1 if y2 < y1 else 1
+            d.add(Polygon([x2, y2, x2 - 3, y2 - sign * 5, x2 + 3, y2 - sign * 5],
+                          fillColor=ACCENT, strokeColor=None))
+        if label:
+            d.add(String(x1 + 4, (y1 + y2) / 2 - 3, label, fontName=FONT, fontSize=7,
+                         fillColor=MUTED))
+
+    light = colors.HexColor("#e0f2fe")
+    cx = 62 * mm  # Mitte des Hauptstrangs
+    box(cx - 40 * mm, 82 * mm, 80 * mm, 13 * mm, "Browser", "React-SPA, HTTPS", ZEBRA)
+    arrow(cx, 82 * mm, cx, 73 * mm, "HTTPS")
+    box(cx - 40 * mm, 59 * mm, 80 * mm, 14 * mm, "Caddy", "TLS (interne CA), CSP, statische Dateien",
+        light)
+    arrow(cx - 33 * mm, 59 * mm, cx - 33 * mm, 50 * mm, "/api/*")
+    box(cx - 62 * mm, 35 * mm, 58 * mm, 15 * mm, "nexora-api", "FastAPI · 127.0.0.1:8100",
+        ACCENT_DARK, colors.white)
+    box(cx + 4 * mm, 35 * mm, 58 * mm, 15 * mm, "nexora-worker", "Jobs · Zeitpläne · Discovery",
+        ACCENT_DARK, colors.white)
+    arrow(cx - 33 * mm, 35 * mm, cx - 33 * mm, 26 * mm)
+    arrow(cx + 33 * mm, 35 * mm, cx + 33 * mm, 26 * mm)
+    box(cx - 62 * mm, 12 * mm, 124 * mm, 14 * mm, "PostgreSQL",
+        "Unix-Socket · Peer-Authentifizierung · getrennte Rollen", light)
+    # Quellen rechts, per Klammer mit dem Worker verbunden
+    sources = ["Proxmox VE / PBS", "OPNsense", "Home Assistant", "SSH (Debian)", "SNMP / LLDP",
+               "Netzwerkscan"]
+    sx = W - 33 * mm
+    d.add(String(W - 17 * mm, 92 * mm, "Quellen (nur lesend)", fontName=BOLD, fontSize=8,
+                 fillColor=ACCENT_DARK, textAnchor="middle"))
+    ys = []
+    for i, name in enumerate(sources):
+        y = 80 * mm - i * 11 * mm
+        ys.append(y + 3.25 * mm)
+        d.add(Rect(sx, y, 32 * mm, 6.5 * mm, rx=3, ry=3, fillColor=ZEBRA,
+                   strokeColor=RULE, strokeWidth=0.5))
+        d.add(String(sx + 16 * mm, y + 2.1 * mm, name, fontName=FONT, fontSize=7, fillColor=INK,
+                     textAnchor="middle"))
+        d.add(Line(sx - 5 * mm, y + 3.25 * mm, sx, y + 3.25 * mm, strokeColor=ACCENT,
+                   strokeWidth=1))
+    dash = {"strokeColor": ACCENT, "strokeWidth": 1.2, "strokeDashArray": [3, 2]}
+    d.add(Line(sx - 5 * mm, min(ys), sx - 5 * mm, max(ys), **dash))
+    d.add(Line(cx + 62 * mm, 42.5 * mm, sx - 5 * mm, 42.5 * mm, **dash))
+    return d
 
 
 def table(rows: list[list[str]], widths: list[float]) -> None:
-    data = [[Paragraph(md(c), S["cellb" if i == 0 else "cell"]) for c in row]
+    data = [[Paragraph(md(c), S["cellh" if i == 0 else "cell"]) for c in row]
             for i, row in enumerate(rows)]
     t = Table(data, colWidths=[w * mm for w in widths], repeatRows=1)
-    t.setStyle(TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.4, GRID),
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e2e8f0")),
+    style: list[Any] = [
+        ("BACKGROUND", (0, 0), (-1, 0), ACCENT_DARK),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.4, RULE),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+    ]
+    style += [("BACKGROUND", (0, r), (-1, r), ZEBRA) for r in range(2, len(rows), 2)]
+    t.setStyle(TableStyle(style))
+    flow.append(t)
+    flow.append(Spacer(1, 4 * mm))
+
+
+def facts(items: list[tuple[str, str]]) -> None:
+    """Kennzahlen-Leiste (große Zahl, kleine Beschriftung)."""
+    cells = [[Paragraph(escape(v), S["fact"]), Paragraph(escape(k), S["factl"])] for k, v in items]
+    t = Table([cells], colWidths=[170 * mm / len(items)] * len(items))
+    t.setStyle(TableStyle([
+        ("BOX", (0, 0), (-1, -1), 0.5, RULE),
+        ("LINEAFTER", (0, 0), (-2, -1), 0.5, RULE),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("LEFTPADDING", (0, 0), (-1, -1), 9),
     ]))
     flow.append(t)
-    flow.append(Spacer(1, 3 * mm))
+    flow.append(Spacer(1, 5 * mm))
 
 
 # ====================================================================== Inhalt
@@ -125,21 +287,13 @@ RESULTS = {
 
 
 def build() -> None:
-    flow.extend([
-        Spacer(1, 55 * mm),
-        Paragraph("Nexora", S["title"]),
-        Spacer(1, 4 * mm),
-        Paragraph("Selbst gehostete Dokumentationsplattform für das Homelab", S["sub"]),
-        Spacer(1, 10 * mm),
-        Paragraph(f"Technische Dokumentation · Version {__version__}", S["sub"]),
-        Paragraph(f"Stand: {date.today():%d.%m.%Y}", S["sub"]),
-        Spacer(1, 50 * mm),
-        Paragraph("", S["small"]),
-        PageBreak(),
-        Paragraph("Inhalt", S["h2"]),
-    ])
+    # Titelseite: wird vollständig in title_page() gezeichnet
+    flow.append(Spacer(1, 1))
+    flow.append(PageBreak())
+    flow.append(Paragraph("Inhalt", S["toch"]))
     toc = TableOfContents()
     toc.levelStyles = [S["toc1"]]
+    toc.dotsMinLevel = 0
     flow.append(toc)
 
     # 2 ---------------------------------------------------------------
@@ -153,6 +307,12 @@ def build() -> None:
       "(Patch-Management mit Freigabe, Backup-Gate und Neustart-Steuerung). Die Architektur "
       "ist darauf vorbereitet (Job-Engine, Paketbestand je Asset, SSH-Zugang), die Funktionen "
       "selbst sind nicht Bestandteil von 1.0.")
+    facts([
+        ("Quellen", "6"),
+        ("Asset-Typen", "15"),
+        ("automatisierte Tests", "560"),
+        ("Testabdeckung Backend", "92 %"),
+    ])
     h2("Leitlinien")
     bullets([
         "Nur lesender Zugriff auf alle Quellen; Nexora ändert an den Zielsystemen nichts.",
@@ -216,16 +376,8 @@ def build() -> None:
 
     # 6 ---------------------------------------------------------------
     h1("6 Softwarearchitektur")
-    code("""
- Browser ──HTTPS──> Caddy (TLS, CSP, statische SPA)
-                      │  /api/*
-                      v
-               nexora-api (FastAPI, 127.0.0.1:8100) ──┐
-                                                      │ PostgreSQL (Unix-Socket, Peer-Auth)
-               nexora-worker (Jobs, Zeitpläne) ───────┘
-                      │
-     Proxmox VE/PBS ─ OPNsense ─ Home Assistant ─ SSH-Ziele ─ SNMP-Geräte ─ Netzwerkscan
-""")
+    flow.append(architecture())
+    flow.append(Spacer(1, 4 * mm))
     bullets([
         "**API** (Benutzer nexora-api): Anmeldung, Rechteprüfung, CRUD, startet Jobs. "
         "Führt selbst keine langen Abfragen aus.",
@@ -357,10 +509,13 @@ sudo ./install.sh
       "installiert die Pakete, legt Benutzer, Datenbank, Master-Schlüssel und Konfiguration an, "
       "führt die Migrationen aus, richtet systemd-Dienste und Caddy ein und gibt am Ende die "
       "Adresse, das Root-Zertifikat und das Startpasswort des Benutzers `admin` aus.")
+    note("Wichtig: Master-Schlüssel sichern",
+         "Der Schlüssel ist nie Teil einer Sicherung. Einmalig exportieren mit "
+         "`sudo nexora-backup --export-key /root/nexora-master.key`, im Passwortmanager ablegen "
+         "und die Datei danach löschen. Ohne ihn sind Tokens, SSH-Schlüssel und Zwei-Faktor-"
+         "Geheimnisse nach einer Wiederherstellung unlesbar.")
     bullets([
         "Root-Zertifikat `/etc/nexora/ca-root.crt` auf den Clients als vertrauenswürdige CA importieren.",
-        "Master-Schlüssel sichern: `sudo nexora-backup --export-key /root/nexora-master.key`, "
-        "Datei im Passwortmanager ablegen und danach löschen.",
         "Optional tägliche Sicherung: `sudo systemctl enable --now nexora-backup.timer`.",
         "Für automatisierte Läufe: `--yes`, `--hostname`, `--address`, `--no-address`.",
     ])
@@ -369,8 +524,9 @@ sudo ./install.sh
 unzip nexora-<neu>.zip && cd nexora-<neu>
 sudo ./update.sh
 """)
-    p("update.sh sichert vorher, installiert, prüft API, Version und Worker und setzt bei einem "
-      "Fehler automatisch auf die vorherige Version samt Datenbankstand zurück.")
+    note("Rollback inklusive",
+         "update.sh sichert vorher, installiert, prüft API, Version und Worker und setzt bei einem "
+         "Fehler automatisch auf die vorherige Version samt Datenbankstand zurück.")
 
     # 11 --------------------------------------------------------------
     h1("11 Konfigurationsanleitung")
@@ -555,25 +711,105 @@ sudo ./update.sh
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     for line in text.splitlines():
         if line.startswith("Version "):
-            h2(line)
+            flow.append(Paragraph(escape(line), S["h2"]))
+            flow.append(HRFlowable(width="100%", thickness=0.5, color=RULE, spaceAfter=4))
         elif line.startswith("- "):
             flow.append(Paragraph(md(line[2:]), S["bullet"], bulletText="•"))
 
 
-def page(canvas: Any, document: Any) -> None:
+def title_page(canvas: Any, document: Any) -> None:
+    width, height = A4
     canvas.saveState()
+    # Dunkle Fläche oben mit dezentem Netz-Motiv (Knoten und Verbindungen)
+    canvas.setFillColor(CODE_BG)
+    canvas.rect(0, height * 0.42, width, height * 0.58, stroke=0, fill=1)
+    canvas.setStrokeColor(colors.HexColor("#1e3a4c"))
+    canvas.setLineWidth(0.8)
+    nodes = [(0.62, 0.90), (0.78, 0.82), (0.90, 0.93), (0.70, 0.70), (0.88, 0.66),
+             (0.55, 0.60), (0.95, 0.78), (0.80, 0.53)]
+    edges = [(0, 1), (1, 2), (1, 3), (3, 4), (3, 5), (2, 6), (4, 6), (4, 7), (0, 5)]
+    for a, b in edges:
+        canvas.line(nodes[a][0] * width, nodes[a][1] * height, nodes[b][0] * width,
+                    nodes[b][1] * height)
+    for i, (x, y) in enumerate(nodes):
+        canvas.setFillColor(ACCENT if i % 3 else colors.HexColor("#22d3ee"))
+        canvas.circle(x * width, y * height, 4.5 if i % 3 else 6, stroke=0, fill=1)
+    # Titel
+    left = 22 * mm
+    canvas.setFillColor(colors.HexColor("#67e8f9"))
+    canvas.setFont(BOLD, 10)
+    canvas.drawString(left, height * 0.42 + 92 * mm, "TECHNISCHE DOKUMENTATION")
+    canvas.setFillColor(colors.white)
+    canvas.setFont(BOLD, 48)
+    canvas.drawString(left, height * 0.42 + 70 * mm, "Nexora")
+    canvas.setFont(FONT, 14)
+    canvas.setFillColor(colors.HexColor("#cbd5e1"))
+    canvas.drawString(left, height * 0.42 + 58 * mm, "Selbst gehostete Dokumentationsplattform")
+    canvas.drawString(left, height * 0.42 + 51 * mm, "für das Homelab")
+    # Versionsplakette
+    canvas.setFillColor(ACCENT)
+    canvas.roundRect(left, height * 0.42 + 24 * mm, 40 * mm, 11 * mm, 5.5 * mm, stroke=0, fill=1)
+    canvas.setFillColor(colors.white)
+    canvas.setFont(BOLD, 11)
+    canvas.drawCentredString(left + 20 * mm, height * 0.42 + 27.6 * mm, f"Version {__version__}")
+    # Unterer Teil: Inhaltspunkte
+    canvas.setFillColor(INK)
+    canvas.setFont(BOLD, 11)
+    canvas.drawString(left, height * 0.42 - 22 * mm, "Inhalt dieses Dokuments")
+    canvas.setFont(FONT, 10)
+    canvas.setFillColor(MUTED)
+    lines = [
+        "Funktionen, Architektur und Datenmodell",
+        "Installation, Konfiguration und Bedienung",
+        "Sicherheitskonzept, Tests und Wartung",
+        "Bekannte Einschränkungen und Changelog",
+    ]
+    for i, line in enumerate(lines):
+        y = height * 0.42 - 32 * mm - i * 7 * mm
+        canvas.setFillColor(ACCENT)
+        canvas.rect(left, y + 1, 2.2 * mm, 2.2 * mm, stroke=0, fill=1)
+        canvas.setFillColor(MUTED)
+        canvas.drawString(left + 6 * mm, y, line)
+    canvas.setStrokeColor(RULE)
+    canvas.setLineWidth(0.5)
+    canvas.line(left, 22 * mm, width - left, 22 * mm)
+    canvas.setFont(FONT, 8.5)
+    canvas.drawString(left, 16 * mm, f"Stand {date.today():%d.%m.%Y}")
+    canvas.drawRightString(width - left, 16 * mm, "nexora · Release " + __version__)
+    canvas.restoreState()
+
+
+def page(canvas: Any, document: Any) -> None:
+    width, _ = A4
+    canvas.saveState()
+    # Kopfzeile: Akzentmarke, Produkt, aktuelles Kapitel
+    top = A4[1] - 11 * mm
+    canvas.setFillColor(ACCENT)
+    canvas.rect(document.leftMargin, top - 0.5, 6 * mm, 2.2, stroke=0, fill=1)
+    canvas.setFont(BOLD, 7.5)
+    canvas.setFillColor(INK)
+    canvas.drawString(document.leftMargin + 8 * mm, top - 1, "NEXORA")
     canvas.setFont(FONT, 7.5)
-    canvas.setFillColor(colors.HexColor("#475569"))
-    canvas.drawString(document.leftMargin, 10 * mm, f"Nexora {__version__} – Technische Dokumentation")
-    canvas.drawRightString(A4[0] - document.rightMargin, 10 * mm, f"Seite {document.page}")
+    canvas.setFillColor(MUTED)
+    chapter = document.chapter_for(document.page) or "Inhalt"
+    if chapter:
+        canvas.drawRightString(width - document.rightMargin, top - 1, chapter)
+    # Fußzeile
+    canvas.setStrokeColor(RULE)
+    canvas.setLineWidth(0.4)
+    canvas.line(document.leftMargin, 13 * mm, width - document.rightMargin, 13 * mm)
+    canvas.drawString(document.leftMargin, 9 * mm, f"Technische Dokumentation · Version {__version__}")
+    canvas.setFont(BOLD, 8)
+    canvas.setFillColor(ACCENT_DARK)
+    canvas.drawRightString(width - document.rightMargin, 9 * mm, str(document.page))
     canvas.restoreState()
 
 
 def main() -> int:
     build()
-    doc = Doc(str(OUT), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=18 * mm,
-              bottomMargin=18 * mm, title=f"Nexora {__version__} – Dokumentation", author="Nexora")
-    doc.multiBuild(flow, onLaterPages=page)
+    doc = Doc(str(OUT), pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=20 * mm,
+              bottomMargin=20 * mm, title=f"Nexora {__version__} – Dokumentation", author="Nexora")
+    doc.multiBuild(flow, onFirstPage=title_page, onLaterPages=page)
     print(f"{OUT} geschrieben")
     return 0
 
