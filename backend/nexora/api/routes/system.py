@@ -33,6 +33,8 @@ from nexora.db.models import (
 from nexora.jobs import registry
 from nexora.jobs.worker import oldest_queued_age_seconds, worker_status_query
 from nexora.services import assets
+from nexora.update import state as update_state
+from nexora.update.github import is_newer
 
 router = APIRouter(prefix="/system", tags=["system"])
 
@@ -115,6 +117,16 @@ async def system_status(request: Request, _: AdminPrincipal, db: Db) -> SystemSt
     )
 
 
+async def _update_available(db: Db) -> str | None:
+    """Neuere Version aus der letzten Prüfung (für den Hinweis in der Übersicht)."""
+    release = (await update_state.latest(db)).get("release")
+    if isinstance(release, dict):
+        version = str(release.get("version") or "")
+        if is_newer(version, __version__):
+            return version
+    return None
+
+
 @router.get("/summary", response_model=InventorySummaryOut)
 async def summary(request: Request, _: UserPrincipal, db: Db) -> InventorySummaryOut:
     workers = list((await db.execute(worker_status_query(_stale_after(request)))).scalars())
@@ -122,6 +134,7 @@ async def summary(request: Request, _: UserPrincipal, db: Db) -> InventorySummar
     return InventorySummaryOut(
         assets_by_type=await assets.counts_by_type(db),
         os_counts=await assets.os_counts(db),
+        update_available=await _update_available(db),
         health_counts=await assets.health_counts(db, clock.utcnow()),
         sources=await _count(db, DiscoverySource, true()),
         reports=await _count(db, Report, true()),

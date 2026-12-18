@@ -1,10 +1,10 @@
 [project]
 name = "nexora"
-version = "1.0.0"
+version = "1.1.0"
 description = "Nexora – selbst gehostete Dokumentations- und Wartungsplattform für das Homelab"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
-license = { text = "Proprietary" }
+license = { text = "AGPL-3.0-only" }
 dependencies = [
     "fastapi>=0.115,<1.0",
     "uvicorn>=0.32,<1.0",

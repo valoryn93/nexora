@@ -278,8 +278,8 @@ def facts(items: list[tuple[str, str]]) -> None:
 # ====================================================================== Inhalt
 # Testergebnisse dieses Standes (Läufe vom Erstellungstag, siehe Abschnitt 15)
 RESULTS = {
-    "backend": "447 Tests bestanden, Abdeckung 92 %",
-    "frontend": "87 Tests bestanden",
+    "backend": "467 Tests bestanden, Abdeckung 92 %",
+    "frontend": "93 Tests bestanden",
     "install": "18 Tests bestanden",
     "backup": "24 Tests bestanden",
     "update": "13 Tests bestanden",
@@ -302,7 +302,8 @@ def build() -> None:
       "ist IT Glue; Nexora ist jedoch eine eigenständige, selbst gehostete Software ohne "
       "Verbindung zu IT Glue. Ziel der Version 1.0 ist eine vollständige, aktuelle und "
       "nachvollziehbare Dokumentation: Was läuft wo, wie hängt es zusammen, wie ist es "
-      "gesichert und wo finden sich die Zugänge.")
+      "gesichert und wo finden sich die Zugänge. Version 1.1 ergänzt Updates per Klick aus "
+      "GitHub-Releases und trennt „Läuft auf“ von „Verbunden mit“.")
     p("In einer späteren Ausbaustufe (2.x) soll Nexora auch Wartung und Updates steuern "
       "(Patch-Management mit Freigabe, Backup-Gate und Neustart-Steuerung). Die Architektur "
       "ist darauf vorbereitet (Job-Engine, Paketbestand je Asset, SSH-Zugang), die Funktionen "
@@ -310,7 +311,7 @@ def build() -> None:
     facts([
         ("Quellen", "6"),
         ("Asset-Typen", "15"),
-        ("automatisierte Tests", "589"),
+        ("automatisierte Tests", "615"),
         ("Testabdeckung Backend", "92 %"),
     ])
     h2("Leitlinien")
@@ -327,8 +328,9 @@ def build() -> None:
     h1("3 Funktionsübersicht")
     table([
         ["Bereich", "Funktionen"],
-        ["Inventar", "Assets (15 Typen) mit Hierarchie, Schnittstellen, IP-Adressen, Netze/VLANs, "
-                     "Eigenschaften, Änderungshistorie, gesperrte Felder"],
+        ["Inventar", "Assets (15 Typen) mit „Läuft auf“ (Host) und „Verbunden mit“ (Netzanbindung), "
+                     "Schnittstellen, IP-Adressen, Netze/VLANs, Eigenschaften, Änderungshistorie, "
+                     "gesperrte Felder"],
         ["Discovery Proxmox VE", "Knoten, VMs, LXC, Ressourcen, Netzwerk, Gateway/DNS, Zuordnung der Gäste"],
         ["Discovery PBS", "Datastores, Sicherungsstand je Gast (Anzahl, letzte Sicherung, Verify)"],
         ["Discovery OPNsense", "Schnittstellen, VLANs, Netze (automatisch), DHCP-Leases, ARP"],
@@ -337,8 +339,9 @@ def build() -> None:
         ["SNMP v1/v2c/v3", "Systemdaten, Ports, VLANs, MAC-Tabellen, LLDP-Nachbarn"],
         ["Netzwerkscan", "TCP-Scan privater Netze bis /22, Treffer als Netzwerk-Clients"],
         ["Netzwerk-Clients", "Unbekannte Geräte aus DHCP, ARP und Scan; Übernahme als Asset"],
-        ["Topologie", "Interaktive Karte aus Host/Gast, LLDP, MAC-Tabelle, Netzen, manuellen Kanten; "
-                      "Filter nach Typ und VLAN, Seitenleiste mit Kurzinfo, Export als PNG"],
+        ["Topologie", "Interaktive Karte aus Host/Gast, „Verbunden mit“, LLDP, MAC-Tabelle, Netzen, "
+                      "manuellen Kanten; verschachtelte Gäste als Baum; Filter nach Typ und VLAN, "
+                      "Seitenleiste mit Kurzinfo, Export als PNG"],
         ["Dokumentation", "Markdown je Asset, Dienstverzeichnis, Zugänge mit verschlüsseltem Passwort "
                           "(Kopieren in die Zwischenablage nur mit Recht je Benutzer), Zugang auf "
                           "weitere Assets kopieren"],
@@ -351,7 +354,8 @@ def build() -> None:
         ["Berichte", "PDF-Gesamtbericht als Kurzfassung oder vollständig (auch wöchentlich), "
                      "Bericht je Asset, Vorschau im Browser, Mehrfachlöschen, Aufbewahrung"],
         ["Verwaltung", "Benutzer (Admin, Read-only), TOTP, Sitzungen, Audit-Log, Jobs"],
-        ["Betrieb", "Installer, Update mit Rollback, Sicherung und Wiederherstellung"],
+        ["Betrieb", "Installer, Update mit Rollback – auch per Klick aus GitHub-Releases mit "
+                    "täglicher Prüfung –, Sicherung und Wiederherstellung"],
     ], [42, 128])
 
     # 4 ---------------------------------------------------------------
@@ -410,7 +414,7 @@ backend/nexora/
   api/          FastAPI-App, Routen (routes/), Schemas, Abhängigkeiten, Cookies
   core/         Konfiguration, Fehler (RFC 9457), Logging, Middleware, Uhr
   db/           Modelle (models/), Sitzung, Migrationen-Steuerung
-  migrations/   Alembic-Revisionen 0001 … 0010
+  migrations/   Alembic-Revisionen 0001 … 0013
   discovery/    HTTPS-Client, Proxmox VE, PBS, OPNsense, Home Assistant, Abgleich
   ssh/ snmp/    Collector für SSH und SNMP (inkl. nexora-helper, Setup-Skript)
   scan/         Netzwerkscan
@@ -418,11 +422,13 @@ backend/nexora/
   jobs/         Job-Engine, Worker, Zeitpläne, Job-Handler
   services/     Fachlogik (Assets, Netze, Discovery, Doku, Topologie, Berichte …)
   security/     Passwörter (Argon2id), TOTP, SecretBox
+  update/       GitHub-Client, Zustand und Root-Updater für Updates
   cli.py        nexora-manage
 backend/tests/  pytest (Unit, Integration gegen PostgreSQL, Nachbildungen der Quellen)
 frontend/src/   api/, auth/, components/, pages/ (+ *.test.tsx)
 deploy/         install.sh, update.sh, backup.sh, restore.sh, build-release.sh,
                 systemd/, caddy/, config/, tests/
+.github/        CI (Tests) und Release (Paket an GitHub-Releases hängen)
 docs/           Sicherheitsprüfungen, diese Dokumentation (build_docs.py)
 """)
     h2("Auf dem Zielsystem")
@@ -433,6 +439,8 @@ docs/           Sicherheitsprüfungen, diese Dokumentation (build_docs.py)
         ["/etc/nexora/nexora.toml", "Konfiguration (keine Geheimnisse)"],
         ["/etc/nexora/secrets/master.key", "Master-Schlüssel (0440 root:nexora-secrets)"],
         ["/var/lib/nexora/reports", "PDF-Berichte (Worker schreibt, API liest)"],
+        ["/var/lib/nexora/update-request", "Update-Auftrag der API (0700 nexora-api)"],
+        ["/var/lib/nexora-update", "Status und Protokoll des Updaters (0755 root)"],
         ["/var/backups/nexora", "Sicherungen (0700 root)"],
         ["/usr/local/sbin/nexora-manage, nexora-backup, nexora-restore", "Verwaltungsbefehle"],
     ], [75, 95])
@@ -440,7 +448,7 @@ docs/           Sicherheitsprüfungen, diese Dokumentation (build_docs.py)
     # 8 ---------------------------------------------------------------
     h1("8 Datenbankmodell und Datenstrukturen")
     p("PostgreSQL-Schema in `public`, verwaltet durch Alembic (aktuelle Revision "
-      "`0011_access_passwords`). Die folgende Übersicht ist aus den SQLAlchemy-Modellen erzeugt.")
+      "`0013_update_check`). Die folgende Übersicht ist aus den SQLAlchemy-Modellen erzeugt.")
     rows = [["Tabelle", "Spalten (Auswahl: Schlüssel und Pflichtfelder fett)"]]
     for name, tbl in sorted(Base.metadata.tables.items()):
         cols = []
@@ -458,12 +466,16 @@ docs/           Sicherheitsprüfungen, diese Dokumentation (build_docs.py)
     table(rows, [38, 132])
     h2("Wichtige Beziehungen")
     bullets([
-        "asset.parent_id bildet die Hierarchie (Proxmox-Host → Gäste, Switch → Geräte).",
+        "asset.parent_id = „Läuft auf“ (Host, z. B. Proxmox-Knoten → Gäste); "
+        "asset.connected_to_id = „Verbunden mit“ (Netzanbindung, z. B. Firewall → LXC, Switch → Gerät). "
+        "Die Topologie nutzt „Verbunden mit“, sonst „Läuft auf“; Kreise werden abgewiesen.",
         "interface → asset, ip_address → interface und optional network.",
         "asset_identity ordnet externe Schlüssel und MACs einem Asset zu (Grundlage des Abgleichs).",
         "asset_fact speichert Eigenschaften als JSONB mit Herkunft; change_event die Historie.",
         "interface_link: LLDP-Nachbarn und MAC-Tabellen-Einträge je Port; topology_edge: manuelle Kanten.",
-        "secret: verschlüsselte Geheimnisse; Quellen, SSH-Identität und SNMP-Profile verweisen darauf.",
+        "secret: verschlüsselte Geheimnisse; Quellen, SSH-Identität, SNMP-Profile und der "
+        "GitHub-Token für Updates verweisen darauf.",
+        "app_setting: u. a. Ergebnis der letzten Update-Prüfung (update.latest).",
         "job, job_log, job_schedule: Job-Engine; audit_event: append-only (Trigger verhindert Änderungen).",
     ])
 
@@ -503,14 +515,16 @@ docs/           Sicherheitsprüfungen, diese Dokumentation (build_docs.py)
         ["Debian per SSH", "Konto nexora-ro mit eingeschränktem Schlüssel, feste Befehle, sudo nur für nexora-helper inventory"],
         ["SNMP", "GET/GETNEXT/GETBULK; IF-MIB, IP-MIB, BRIDGE/Q-BRIDGE-MIB, LLDP-MIB"],
         ["Netzwerkscan", "TCP-Verbindungsaufbau, /proc/net/arp, Reverse-DNS"],
+        ["GitHub (Updates)", "REST-API api.github.com (Releases), optional Fine-grained Token mit "
+                             "„Contents: Read-only“; Downloads nur von GitHub-Hosts"],
     ], [38, 132])
 
     # 10 --------------------------------------------------------------
     h1("10 Installationsanleitung")
-    p("Release-Archiv `nexora-1.0.0.zip` auf den Debian-13-LXC kopieren und installieren:")
+    p("Release-Archiv `nexora-1.1.0.zip` auf den Debian-13-LXC kopieren und installieren:")
     code("""
 apt install unzip
-unzip nexora-1.0.0.zip && cd nexora-1.0.0
+unzip nexora-1.1.0.zip && cd nexora-1.1.0
 sha256sum -c SHA256SUMS
 sudo ./install.sh
 """)
@@ -529,13 +543,16 @@ sudo ./install.sh
         "Für automatisierte Läufe: `--yes`, `--hostname`, `--address`, `--no-address`.",
     ])
     h2("Aktualisierung")
+    p("Ab Version 1.1 per Klick unter Verwaltung › System › Updates (siehe Kapitel 16). "
+      "Von 1.0.0 auf 1.1.0 einmalig von Hand, weil 1.0.0 die Update-Funktion noch nicht hat:")
     code("""
 unzip nexora-<neu>.zip && cd nexora-<neu>
 sudo ./update.sh
 """)
     note("Rollback inklusive",
          "update.sh sichert vorher, installiert, prüft API, Version und Worker und setzt bei einem "
-         "Fehler automatisch auf die vorherige Version samt Datenbankstand zurück.")
+         "Fehler automatisch auf die vorherige Version samt Datenbankstand zurück. Die Update-"
+         "Funktion der Oberfläche nutzt genau dieses Skript.")
 
     # 11 --------------------------------------------------------------
     h1("11 Konfigurationsanleitung")
@@ -553,6 +570,8 @@ sudo ./update.sh
         ["snmp", "timeout_seconds (3), retries (1)", "SNMP"],
         ["scan", "port_timeout_seconds (0,8), concurrency (256)", "Netzwerkscan"],
         ["reports", "directory (/var/lib/nexora/reports), retention_days (90, 0 = nie)", "PDF-Berichte"],
+        ["update", "repository (valoryn93/nexora), timeout_seconds (20), max_download_bytes "
+                   "(512 MiB), install_timeout_seconds (3600)", "Updates aus GitHub-Releases"],
         ["logging", "level (INFO), format (json)", "Ausgabe ins Journal"],
     ], [24, 88, 58])
     h2("Quellen einrichten")
@@ -576,13 +595,17 @@ sudo ./update.sh
                       "Admins „Erste Schritte“ bis zum ersten Bericht"],
         ["Inventar › Assets", "Tabelle mit Statusampel, IP-Adresse, Betriebssystem, Host und „zuletzt "
                               "gesehen“; Suche und Filter wirken sofort und stehen in der Adresse. "
-                              "Detail mit Reitern Übersicht (inkl. Netzwerk und Schnittstellen), "
+                              "Beim Bearbeiten „Läuft auf“ (Host) und „Verbunden mit“ (Gerät, "
+                              "hinter dem es im Netz hängt). "
+                              "Detail mit Reitern Übersicht (inkl. Netzwerk, Schnittstellen, „Läuft "
+                              "hier“, „Hier angebunden“), "
                               "Dokumentation, Dienste & Zugänge, Systemdaten (System, Links, SNMP, SSH, "
                               "alle Eigenschaften auf Wunsch), Historie; Knopf „PDF-Bericht“"],
         ["Inventar › Netze", "Netze/VLANs mit Adressbelegung"],
         ["Inventar › Topologie", "Karte im Stil eines Netzwerk-Controllers: Firewall/Router oben, "
                                  "Switches darunter, Geräte unter ihrem Switch, Gäste untereinander "
-                                 "unter dem Host; Ports und Bridge/VLAN unter dem Gerätenamen; Rahmen "
+                                 "unter Host bzw. Anbindung (verschachtelt als Baum, Gäste mit eigenen "
+                                 "Gästen zuletzt); Ports und Bridge/VLAN unter dem Gerätenamen; Rahmen "
                                  "gelb/rot für länger nicht gesehen/fehlt; Klick zeigt eine Seitenleiste; "
                                  "Filter; PNG-Export; Listenansicht; manuelle Verbindungen"],
         ["Inventar › Dienste / Zugänge", "Gesamtlisten über alle Assets; Passwort kopieren; Zugang "
@@ -595,8 +618,9 @@ sudo ./update.sh
         ["Discovery › Clients", "Geräte aus DHCP, ARP und Scan; Sofortsuche; nach einem Scan nur die "
                                 "gefundenen Geräte, neue hervorgehoben; als Asset übernehmen"],
         ["Discovery › SSH", "SSH-Zugang je Asset, Hostkeys, Zeitplan"],
-        ["Verwaltung › System", "Systemstatus (API, Datenbank, Worker), Programmversion, Job-Engine "
-                                "mit Zeitplänen, Wartung (Sitzungen und alte Jobs entfernen)"],
+        ["Verwaltung › System", "Systemstatus (API, Datenbank, Worker), Programmversion, Updates "
+                                "(prüfen, Versionshinweise, installieren, Fortschritt und Protokoll, "
+                                "GitHub-Token), Job-Engine mit Zeitplänen, Wartung"],
         ["Verwaltung › Berichte", "Kurzfassung oder vollständig erstellen (die Seite zeigt den "
                                   "Fortschritt), ansehen, herunterladen, einzeln oder mehrere löschen"],
         ["Verwaltung › Jobs", "Protokoll laufender und abgeschlossener Jobs; gestartet werden sie "
@@ -662,12 +686,18 @@ sudo ./update.sh
         "Ausgaben: Markdown ohne HTML/Bilder, Links nur http(s); PDF-Texte maskiert.",
         "Dateien: Berichte nur im Berichtsverzeichnis, geprüfte Dateinamen; Wiederherstellung "
         "lehnt Archive mit Links oder unsicheren Pfaden ab.",
+        "Updates: Die API legt nur einen Auftrag mit Versionsnummer ab. Der Root-Updater "
+        "(nexora-update.service) liest Repository und Grenzen aus der root-eigenen Konfiguration, "
+        "lädt das Release selbst, prüft die SHA-256-Summe des Pakets und jeder enthaltenen Datei, "
+        "entpackt sicher (keine Links, keine Pfade außerhalb) und startet update.sh. Kein Downgrade. "
+        "Der GitHub-Token ist verschlüsselt gespeichert, wird nie angezeigt oder protokolliert und "
+        "nur an api.github.com gesendet; Weiterleitungen nur zu GitHub-Download-Hosts.",
         "Betrieb: getrennte Systembenutzer und DB-Rollen, systemd-Härtung (ProtectSystem=strict, "
         "leere Capabilities, Syscall-Filter, eingeschränkte Adressfamilien), Audit-Log append-only.",
     ])
     p("Durchgeführte Prüfungen je Version: `docs/sicherheitspruefung-0.2.0.md` bis "
-      "`-1.0.0.md` (ASVS-orientiert, mit Schweregrad, Maßnahme und Test). "
-      "Abhängigkeiten am 17.12.2026: pip-audit ohne bekannte Schwachstellen, npm audit 0.")
+      "`-1.1.0.md` (ASVS-orientiert, mit Schweregrad, Maßnahme und Test). "
+      "Abhängigkeiten am 18.12.2026: pip-audit ohne bekannte Schwachstellen, npm audit 0.")
     h2("Restrisiken (akzeptiert bzw. vom Betreiber zu beachten)")
     bullets([
         "SNMP v2c und Home Assistant über HTTP übertragen Zugangsdaten im Klartext – v3 bzw. HTTPS nutzen.",
@@ -677,6 +707,9 @@ sudo ./update.sh
         "Wer das Recht „Passwörter abrufen“ hat und eine offene Sitzung hinterlässt, ermöglicht "
         "Dritten das Kopieren; Sitzungen laufen nach 30 Minuten Inaktivität ab.",
         "Berichte und Sicherungen enthalten Aufbau und Adressen des Netzes und sind vertraulich zu behandeln.",
+        "Updates vertrauen GitHub und dem Konto, das Releases veröffentlicht (TLS + Prüfsummen "
+        "aus demselben Release, keine eigene Signatur). Für das GitHub-Konto Zwei-Faktor-Anmeldung "
+        "nutzen und den Token auf dieses eine Repository mit „Contents: Read-only“ beschränken.",
         "Ein externer Penetrationstest wurde nicht durchgeführt.",
     ])
 
@@ -693,7 +726,10 @@ sudo ./update.sh
         ["Frontend (Vitest)", "Seiten, Formulare, Rechteanzeige, sichere Darstellung", RESULTS["frontend"]],
         ["Installer (Bash)", "Rückfragen Hostname/IP, Vorschläge, --yes", RESULTS["install"]],
         ["Sicherung/Wiederherstellung", "echtes PostgreSQL: Archiv, Rechte, Schlüssel, Manipulation, Links", RESULTS["backup"]],
-        ["Update", "Erfolg, Installationsfehler, API aus, falsche Version (Rollback)", RESULTS["update"]],
+        ["Update (Skript)", "Erfolg, Installationsfehler, API aus, falsche Version (Rollback)", RESULTS["update"]],
+        ["Update (GitHub)", "in den Backend-Tests: GitHub-Client, Prüf-Job, API, Root-Updater mit "
+                            "falscher Prüfsumme, manipuliertem Paket, Pfad-Tricks, Verknüpfung als "
+                            "Auftrag, Downgrade; zusätzlich mit dem echten 1.1.0-Paket", "bestanden"],
         ["Statische Prüfung", "ruff (inkl. Security-Regeln), mypy strict, ESLint, tsc, shellcheck", "ohne Befund"],
         ["Abhängigkeiten", "pip-audit, npm audit", "keine bekannten Schwachstellen"],
     ], [38, 92, 40])
@@ -709,6 +745,9 @@ sudo ./update.sh
     h2("Nicht automatisiert geprüft")
     bullets([
         "Installation auf einem echten Debian-13-LXC mit systemd und Caddy (Abnahme beim Betreiber).",
+        "Update per Klick bis zum Ende auf einem echten System (systemd-Path-Unit, update.sh); "
+        "geprüft wurden der Updater mit echtem Paket und nachgebildetem GitHub sowie die Abfrage "
+        "gegen das echte GitHub. Der Release-Workflow lief noch nicht auf GitHub.",
         "Anbindung der realen Proxmox-, PBS-, OPNsense-, Home-Assistant- und SNMP-Geräte des Betreibers.",
         "Die Topologie-Karte (Seitenleiste, PNG-Export), die PDF-Vorschau, Desktop- und Handyansicht "
         "(390 px) sowie das dunkle Design wurden in Chrome mit Beispieldaten von Hand geprüft, "
@@ -719,7 +758,14 @@ sudo ./update.sh
     h1("16 Update- und Wartungshinweise")
     table([
         ["Aufgabe", "Vorgehen"],
-        ["Aktualisieren", "neues Release entpacken, `sudo ./update.sh` (Sicherung + Rollback)"],
+        ["Aktualisieren", "Verwaltung › System › Updates › „Update auf X installieren“ (prüft "
+                          "täglich selbst) oder von Hand: Release entpacken, `sudo ./update.sh`"],
+        ["Release veröffentlichen", "Version in backend/pyproject.toml und frontend/package.json "
+                                    "erhöhen, CHANGELOG.md ergänzen, auf GitHub „Draft a new release“ "
+                                    "mit Tag vX.Y.Z veröffentlichen; der Workflow „Release“ hängt "
+                                    "das Paket an"],
+        ["Update-Protokoll", "Oberfläche oder `/var/lib/nexora-update/update.log`, "
+                             "`journalctl -u nexora-update`"],
         ["Manuelles Rollback", "`sudo ln -sfn releases/<alt> /opt/nexora/current`, dann "
                                "`sudo nexora-restore /var/backups/nexora/vor-update/<archiv>`"],
         ["Sicherung", "`sudo nexora-backup [--with-reports] [--keep 14]`; Timer `nexora-backup.timer`"],
@@ -754,6 +800,8 @@ sudo ./update.sh
         "ohne diese Quellen bleiben „unbekannt“. Ein aktiver Erreichbarkeitstest (Ping) folgt nicht.",
         "Sehr lange Einzelwerte werden im PDF nach 1 200 Zeichen gekürzt; bei Hosts mit mehr als 40 "
         "Gästen nennt der Steckbrief die ersten 40.",
+        "Updates nur aus GitHub-Releases mit angehängtem Paket; keine Vorabversionen, kein "
+        "Downgrade über die Oberfläche (dafür manuelles Rollback, Kapitel 16).",
         "Patch-Management (Updates einspielen, Neustarts) folgt in Version 2.x.",
     ])
 

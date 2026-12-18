@@ -101,6 +101,7 @@ class AssetCreateIn(Input):
     asset_type: AssetType
     status: AssetStatus = AssetStatus.ACTIVE
     parent_id: uuid.UUID | None = None
+    connected_to_id: uuid.UUID | None = None
     hostname: Hostname = None
     description: OptLongText = None
     location: OptText = None
@@ -117,6 +118,7 @@ class AssetUpdateIn(Input):
     asset_type: AssetType | None = None
     status: AssetStatus | None = None
     parent_id: uuid.UUID | None = None
+    connected_to_id: uuid.UUID | None = None
     hostname: Hostname = None
     description: OptLongText = None
     location: OptText = None
@@ -139,6 +141,7 @@ class AssetOut(BaseModel):
     asset_type: AssetType
     status: AssetStatus
     parent_id: uuid.UUID | None
+    connected_to_id: uuid.UUID | None
     hostname: str | None
     description: str | None
     location: str | None
@@ -164,6 +167,7 @@ class AssetListItem(AssetOut):
     primary_address: str | None = None
     os: str | None = None
     parent_name: str | None = None
+    connected_to_name: str | None = None
     health: str = "unknown"
 
 
@@ -260,6 +264,8 @@ class AssetDetailOut(BaseModel):
     network: NetworkSummaryOut
     parent: AssetRef | None
     children: list[AssetRef]
+    connected_to: AssetRef | None = None
+    connected: list[AssetRef] = []
     interfaces: list[InterfaceOut]
     addresses: list[AddressOut]
     facts: list[FactOut]
@@ -538,6 +544,8 @@ class InventorySummaryOut(BaseModel):
     failed_sources: int = 0
     unknown_clients: int = 0
     os_counts: dict[str, int] = {}
+    # neuere Nexora-Version aus der letzten Prüfung
+    update_available: str | None = None
     health_counts: dict[str, int] = {}
     sources: int = 0
     reports: int = 0

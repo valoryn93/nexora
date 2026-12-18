@@ -26,6 +26,7 @@ from nexora.api.routes import (
     ssh,
     system,
     topology,
+    update,
     users,
 )
 from nexora.core.config import Settings
@@ -86,6 +87,7 @@ def create_app(settings: Settings) -> FastAPI:
         auth,
         users,
         audit,
+        update,
         system,
         assets,
         networks,

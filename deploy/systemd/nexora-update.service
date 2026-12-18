@@ -1,0 +1,20 @@
+# Verwaltet von Nexora – führt einen Update-Auftrag aus (gestartet von nexora-update.path)
+#
+# Läuft als root, weil die Installation Dienste, Pakete und /opt/nexora ändert. Aus dem
+# Auftrag wird nur die Versionsnummer übernommen; Release, Prüfsummen und Archivinhalt
+# prüft der Updater selbst (siehe nexora/update/apply.py).
+[Unit]
+Description=Nexora-Update aus GitHub-Releases
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=NEXORA_CONFIG_FILE=/etc/nexora/nexora.toml
+Environment=PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/var/lib/nexora-update
+ExecStart=/opt/nexora/current/venv/bin/nexora-manage self-update
+TimeoutStartSec=75min
+UMask=0022
+PrivateTmp=yes
+ProtectHome=yes

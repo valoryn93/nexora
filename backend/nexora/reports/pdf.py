@@ -388,15 +388,19 @@ def _asset(section: AssetSection, width: float) -> list[Any]:
         rows.append(("Gateway", str(net["gateway"])))
     if net.get("dns_servers"):
         rows.append(("DNS", ", ".join(map(str, net["dns_servers"]))))
-    rows.append(("Betriebssystem", section.os))
+    if section.os:
+        rows.append(("Betriebssystem", section.os))
     if section.hostname:
         rows.append(("Hostname", section.hostname))
     if section.parent:
         rows.append(("Läuft auf", section.parent))
-    if section.children:
-        shown = ", ".join(section.children[:40])
-        more = len(section.children) - 40
-        rows.append(("Gäste / Geräte", f"{shown} … und {more} weitere" if more > 0 else shown))
+    if section.connected_to:
+        rows.append(("Verbunden mit", section.connected_to))
+    for label, names in (("Gäste", section.children), ("Angebunden", section.connected)):
+        if names:
+            shown = ", ".join(names[:40])
+            more = len(names) - 40
+            rows.append((label, f"{shown} … und {more} weitere" if more > 0 else shown))
     if section.location:
         rows.append(("Standort", section.location))
     if section.manufacturer_model:
@@ -408,7 +412,10 @@ def _asset(section: AssetSection, width: float) -> list[Any]:
     if section.description:
         flow.append(Paragraph(text(section.description), S["body"]))
         flow.append(Spacer(1, 1.5 * mm))
-    flow.append(_facts(rows, width))
+    if rows:
+        flow.append(_facts(rows, width))
+    else:
+        flow.append(Paragraph("Keine weiteren Angaben erfasst.", S["body"]))
     head = [KeepTogether(flow)]
     if section.interfaces:
         head.append(Paragraph("Schnittstellen", S["h3"]))
@@ -437,7 +444,9 @@ def _asset(section: AssetSection, width: float) -> list[Any]:
 
 
 def _inventory(data: ReportData, width: float) -> Table:
-    rows: list[list[Any]] = [["Name", "Adresse", "Betriebssystem", "Läuft auf", "Status"]]
+    rows: list[list[Any]] = [
+        ["Name", "Adresse", "Betriebssystem", "Läuft auf / verbunden mit", "Status"]
+    ]
     groups: dict[int, str] = {}
     current = None
     for i, section in enumerate(data.assets):
@@ -449,8 +458,16 @@ def _inventory(data: ReportData, width: float) -> Table:
             [
                 section.name,
                 str(section.network.get("primary_address") or "–"),
-                section.os,
-                section.parent or "–",
+                section.os or "–",
+                " · ".join(
+                    x
+                    for x in (
+                        section.parent,
+                        f"über {section.connected_to}" if section.connected_to else None,
+                    )
+                    if x
+                )
+                or "–",
                 section.status,
             ]
         )
@@ -603,7 +620,7 @@ def render(
         facts = [
             ("Typ", section.type_label),
             ("Adresse", str(section.network.get("primary_address") or "–")),
-            ("Betriebssystem", section.os),
+            ("Betriebssystem", section.os or "–"),
             ("Hinweise", str(len(data.warnings))),
         ]
     else:

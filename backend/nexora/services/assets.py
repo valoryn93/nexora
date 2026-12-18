@@ -40,6 +40,7 @@ EDITABLE_FIELDS = (
     "asset_type",
     "status",
     "parent_id",
+    "connected_to_id",
     "hostname",
     "description",
     "location",
@@ -49,6 +50,26 @@ EDITABLE_FIELDS = (
     "tags",
 )
 MAX_PARENT_DEPTH = 32
+# Geräte, auf denen kein anderes System „laufen“ kann; sie taugen nur für „Verbunden mit“.
+# Muss zur Migration 0012_connected_to passen.
+NOT_A_HOST = frozenset(
+    {
+        AssetType.ROUTER,
+        AssetType.FIREWALL,
+        AssetType.SWITCH,
+        AssetType.ACCESS_POINT,
+        AssetType.PRINTER,
+        AssetType.IOT,
+        AssetType.CLIENT,
+    }
+)
+# Gasttypen hängen in der Topologie immer als Baum unter ihrem Host bzw. ihrer Anbindung.
+GUEST_TYPES = frozenset({AssetType.LXC, AssetType.VM})
+
+
+def topology_parent(asset: Asset) -> uuid.UUID | None:
+    """Übergeordneter Knoten in der Topologie: Anbindung vor Host."""
+    return asset.connected_to_id or asset.parent_id
 
 
 # --------------------------------------------------------------------- Abfragen
@@ -159,6 +180,14 @@ async def asset_details(db: AsyncSession, asset: Asset) -> dict[str, Any]:
         ).scalars()
     )
     parent = await db.get(Asset, asset.parent_id) if asset.parent_id else None
+    connected_to = await db.get(Asset, asset.connected_to_id) if asset.connected_to_id else None
+    connected = list(
+        (
+            await db.execute(
+                select(Asset).where(Asset.connected_to_id == asset.id).order_by(Asset.name)
+            )
+        ).scalars()
+    )
     parent_facts = (
         list((await db.execute(select(AssetFact).where(AssetFact.asset_id == parent.id))).scalars())
         if parent is not None and parent.asset_type == AssetType.PVE_NODE
@@ -170,6 +199,8 @@ async def asset_details(db: AsyncSession, asset: Asset) -> dict[str, Any]:
         "facts": facts,
         "children": children,
         "parent": parent,
+        "connected_to": connected_to,
+        "connected": connected,
         "network": await network_summary(db, interfaces, addresses, facts, parent_facts),
     }
 
@@ -287,19 +318,22 @@ _OS_BY_ASSET_TYPE = {
     AssetType.PBS: "Proxmox Backup Server",
     AssetType.HOME_ASSISTANT: "Home Assistant",
 }
-# Geräte ohne erfasstes Betriebssystem: gruppiert nach Gerätetyp statt „Unbekannt“
+# Netzwerkgeräte ohne erfasstes Betriebssystem bekommen keine Angabe und tauchen in der
+# Betriebssystem-Statistik nicht auf.
+_NO_OS_TYPES = frozenset({AssetType.SWITCH, AssetType.ACCESS_POINT, AssetType.ROUTER})
+# Übrige Geräte ohne erfasstes Betriebssystem: gruppiert nach Gerätetyp statt „Unbekannt“
 _FIRMWARE_BY_ASSET_TYPE = {
-    AssetType.SWITCH: "Netzwerk-Firmware",
-    AssetType.ACCESS_POINT: "Netzwerk-Firmware",
-    AssetType.ROUTER: "Netzwerk-Firmware",
     AssetType.PRINTER: "Drucker-Firmware",
     AssetType.IOT: "IoT-Firmware",
 }
 _OS_KEYS = ("system.os_name", "os.type", "opnsense.version")
 
 
-def os_label(asset_type: AssetType, values: dict[str, Any]) -> str:
-    """Betriebssystem in lesbarer, gruppierbarer Form (z. B. „Debian 13“)."""
+def os_label(asset_type: AssetType, values: dict[str, Any]) -> str | None:
+    """Betriebssystem in lesbarer, gruppierbarer Form (z. B. „Debian 13“).
+
+    ``None`` bei Netzwerkgeräten ohne erfasstes Betriebssystem.
+    """
     name = values.get("system.os_name")
     if isinstance(name, str) and name.strip():
         label = re.sub(r"\s*\(.*?\)", "", name).replace(" GNU/Linux", "").strip()
@@ -314,6 +348,8 @@ def os_label(asset_type: AssetType, values: dict[str, Any]) -> str:
         if key.startswith("win") or key in {"wxp", "w2k", "w2k3", "w2k8", "wvista"}:
             return "Windows"
         return _OS_TYPE_LABEL.get(key, os_type.strip()[:60])
+    if asset_type in _NO_OS_TYPES:
+        return None
     return _FIRMWARE_BY_ASSET_TYPE.get(asset_type, "Unbekannt")
 
 
@@ -336,7 +372,8 @@ async def os_counts(db: AsyncSession) -> dict[str, int]:
     counts: dict[str, int] = {}
     for asset_id, asset_type in assets.items():
         label = os_label(asset_type, values.get(asset_id, {}))
-        counts[label] = counts.get(label, 0) + 1
+        if label is not None:
+            counts[label] = counts.get(label, 0) + 1
     return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
@@ -370,7 +407,13 @@ async def list_extras(db: AsyncSession, rows: list[Asset]) -> dict[uuid.UUID, di
     """Zusatzangaben für Listen: primäre Adresse, Betriebssystem, Host (je drei Abfragen)."""
     ids = [a.id for a in rows]
     extras: dict[uuid.UUID, dict[str, Any]] = {
-        a.id: {"primary_address": None, "os": None, "parent_name": None} for a in rows
+        a.id: {
+            "primary_address": None,
+            "os": None,
+            "parent_name": None,
+            "connected_to_name": None,
+        }
+        for a in rows
     }
     if not ids:
         return extras
@@ -391,7 +434,7 @@ async def list_extras(db: AsyncSession, rows: list[Asset]) -> dict[uuid.UUID, di
     )
     for asset_id, key, value in facts.all():
         values.setdefault(asset_id, {})[key] = value
-    parent_ids = {a.parent_id for a in rows if a.parent_id}
+    parent_ids = {x for a in rows for x in (a.parent_id, a.connected_to_id) if x}
     parents = (
         dict(
             (await db.execute(select(Asset.id, Asset.name).where(Asset.id.in_(parent_ids))))
@@ -404,6 +447,9 @@ async def list_extras(db: AsyncSession, rows: list[Asset]) -> dict[uuid.UUID, di
     for a in rows:
         extras[a.id]["os"] = os_label(a.asset_type, values.get(a.id, {}))
         extras[a.id]["parent_name"] = parents.get(a.parent_id) if a.parent_id else None
+        extras[a.id]["connected_to_name"] = (
+            parents.get(a.connected_to_id) if a.connected_to_id else None
+        )
     return extras
 
 
@@ -419,25 +465,49 @@ async def counts_by_type(db: AsyncSession) -> dict[str, int]:
 # --------------------------------------------------------------------- Prüfungen
 
 
-async def _check_parent(
-    db: AsyncSession, asset_id: uuid.UUID | None, parent_id: uuid.UUID | None
+async def _check_relations(
+    db: AsyncSession,
+    asset_id: uuid.UUID | None,
+    parent_id: uuid.UUID | None,
+    connected_to_id: uuid.UUID | None,
 ) -> None:
-    """Übergeordnetes Asset muss existieren und darf keinen Kreis bilden."""
-    if parent_id is None:
-        return
-    current: uuid.UUID | None = parent_id
-    for _ in range(MAX_PARENT_DEPTH):
-        if current is None:
-            return
-        if asset_id is not None and current == asset_id:
-            raise ValidationFailed("Ein Asset kann nicht unter sich selbst eingeordnet werden.")
-        parent = await db.get(Asset, current)
-        if parent is None:
-            if current == parent_id:
-                raise ValidationFailed("Das übergeordnete Asset existiert nicht.")
-            return
-        current = parent.parent_id
-    raise ValidationFailed("Die Hierarchie ist zu tief verschachtelt.")
+    """„Läuft auf“ und „Verbunden mit“ prüfen: Ziel existiert, passt und bildet keinen Kreis.
+
+    Geprüft werden beide Ketten: die Host-Kette (nur „Läuft auf“) und die Kette der
+    Topologie (je Asset „Verbunden mit“, sonst „Läuft auf“).
+    """
+    for target_id, label in ((parent_id, "Läuft auf"), (connected_to_id, "Verbunden mit")):
+        if target_id is None:
+            continue
+        if asset_id is not None and target_id == asset_id:
+            raise ValidationFailed(f"„{label}“ kann nicht auf das Asset selbst zeigen.")
+        target = await db.get(Asset, target_id)
+        if target is None:
+            raise ValidationFailed(f"Das Asset bei „{label}“ existiert nicht.")
+        if label == "Läuft auf" and target.asset_type in NOT_A_HOST:
+            raise ValidationFailed(
+                f"Auf „{target.name}“ kann nichts laufen. "
+                "Für die Netzanbindung gibt es das Feld „Verbunden mit“."
+            )
+
+    async def walk(start: uuid.UUID | None, step: Any) -> None:
+        current = start
+        for _ in range(MAX_PARENT_DEPTH):
+            if current is None:
+                return
+            if asset_id is not None and current == asset_id:
+                raise ValidationFailed(
+                    "Die Zuordnung ergibt einen Kreis – ein Asset kann nicht unter sich "
+                    "selbst stehen."
+                )
+            node = await db.get(Asset, current)
+            if node is None:
+                return
+            current = step(node)
+        raise ValidationFailed("Die Hierarchie ist zu tief verschachtelt.")
+
+    await walk(parent_id, lambda a: a.parent_id)
+    await walk(connected_to_id or parent_id, topology_parent)
 
 
 async def _sync_identity(
@@ -486,7 +556,7 @@ async def _sync_identity(
 
 
 async def create_asset(db: AsyncSession, data: dict[str, Any], actor: User) -> Asset:
-    await _check_parent(db, None, data.get("parent_id"))
+    await _check_relations(db, None, data.get("parent_id"), data.get("connected_to_id"))
     asset = Asset(**data, source=RecordSource.MANUAL)
     asset.locked_fields = sorted(k for k, v in data.items() if v not in (None, [], ""))
     db.add(asset)
@@ -512,8 +582,13 @@ async def update_asset(
 ) -> Asset:
     if asset.version != expected_version:
         raise VersionConflict()
-    if "parent_id" in data:
-        await _check_parent(db, asset.id, data["parent_id"])
+    if "parent_id" in data or "connected_to_id" in data:
+        await _check_relations(
+            db,
+            asset.id,
+            data.get("parent_id", asset.parent_id),
+            data.get("connected_to_id", asset.connected_to_id),
+        )
     previous_serial, previous_hostname = asset.serial_number, asset.hostname
     diff = history.apply_changes(asset, data)
     if not diff:

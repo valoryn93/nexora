@@ -252,7 +252,8 @@ def test_os_label() -> None:
     assert os_label(AssetType.LXC, {"os.type": "alpine"}) == "Alpine Linux"
     assert os_label(AssetType.PVE_NODE, {}) == "Proxmox VE"
     assert os_label(AssetType.FIREWALL, {"opnsense.version": "25.7"}) == "OPNsense"
-    assert os_label(AssetType.SWITCH, {}) == "Netzwerk-Firmware"
+    assert os_label(AssetType.SWITCH, {}) is None
+    assert os_label(AssetType.ACCESS_POINT, {}) is None
     assert os_label(AssetType.PRINTER, {}) == "Drucker-Firmware"
     assert os_label(AssetType.SERVER, {}) == "Unbekannt"
 

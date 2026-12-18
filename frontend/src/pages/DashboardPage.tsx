@@ -101,6 +101,16 @@ export default function DashboardPage() {
           <Tile label="Berichte" value={summary.data.reports ?? 0} to="/berichte" />
         </div>
       )}
+      {summary.data?.update_available && (
+        <Alert kind="info">
+          Nexora {summary.data.update_available} ist verfügbar.{" "}
+          {me?.role === "admin" ? (
+            <Link to="/system" className="underline">Zum Update</Link>
+          ) : (
+            "Ein Administrator kann es unter Verwaltung › System installieren."
+          )}
+        </Alert>
+      )}
       {summary.data && summary.data.workers_online === 0 && (
         <Alert kind="warning">
           Der Hintergrunddienst (Worker) läuft nicht: Discovery, Abfragen und Berichte bleiben liegen.{" "}

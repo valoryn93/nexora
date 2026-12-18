@@ -8,6 +8,7 @@ import {
   FIELD_LABEL,
   formatValue,
   type AssetDetail,
+  type AssetRef,
   type ChangeEvent,
   type Interface,
 } from "../api/inventory";
@@ -69,6 +70,24 @@ function BackupCard({ detail }: { detail: AssetDetail }) {
   );
 }
 
+function RefList({ title, items }: { title: string; items: AssetRef[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="mt-4">
+      <h3 className="mb-2 text-sm font-medium">{title} ({items.length})</h3>
+      <ul className="flex flex-wrap gap-2">
+        {items.map((c) => (
+          <li key={c.id}>
+            <Link to={`/assets/${c.id}`} className="rounded-lg border border-slate-300 px-2 py-1 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">
+              {c.name}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function Overview({ detail }: { detail: AssetDetail }) {
   const a = detail.asset;
   return (
@@ -79,8 +98,11 @@ function Overview({ detail }: { detail: AssetDetail }) {
         <DetailRow label="Status">
           <Badge tone={statusTone(a.status)}>{ASSET_STATUS_LABEL[a.status]}</Badge>
         </DetailRow>
-        <DetailRow label="Übergeordnet">
+        <DetailRow label="Läuft auf">
           {detail.parent ? <Link className="text-sky-700 underline dark:text-sky-400" to={`/assets/${detail.parent.id}`}>{detail.parent.name}</Link> : "–"}
+        </DetailRow>
+        <DetailRow label="Verbunden mit">
+          {detail.connected_to ? <Link className="text-sky-700 underline dark:text-sky-400" to={`/assets/${detail.connected_to.id}`}>{detail.connected_to.name}</Link> : "–"}
         </DetailRow>
         <DetailRow label="Hostname">{formatValue(a.hostname)}</DetailRow>
         <DetailRow label="Standort">{formatValue(a.location)}</DetailRow>
@@ -93,20 +115,8 @@ function Overview({ detail }: { detail: AssetDetail }) {
         <DetailRow label="Herkunft">{a.source === "manual" ? "Manuell erfasst" : "Discovery"}</DetailRow>
         <DetailRow label="Geändert">{formatDateTime(a.updated_at)}</DetailRow>
       </dl>
-      {detail.children.length > 0 && (
-        <div className="mt-4">
-          <h3 className="mb-2 text-sm font-medium">Untergeordnete Assets ({detail.children.length})</h3>
-          <ul className="flex flex-wrap gap-2">
-            {detail.children.map((c) => (
-              <li key={c.id}>
-                <Link to={`/assets/${c.id}`} className="rounded-lg border border-slate-300 px-2 py-1 text-sm hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">
-                  {c.name}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <RefList title="Läuft hier" items={detail.children} />
+      <RefList title="Hier angebunden" items={detail.connected ?? []} />
     </Card>
     <NetworkCard detail={detail} />
     <BackupCard detail={detail} />

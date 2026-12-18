@@ -127,16 +127,23 @@ export function formatDateTime(value: string | null): string {
 
 export function Select({
   label,
+  hint,
   children,
   ...props
-}: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
+}: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: string }) {
   const id = useId();
+  const hintId = `${id}-hint`;
   return (
     <div className="flex min-w-40 flex-col gap-1">
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
-      <select id={id} {...props} className={`${CONTROL} h-10`}>
+      {hint && (
+        <p id={hintId} className="-mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+          {hint}
+        </p>
+      )}
+      <select id={id} {...props} aria-describedby={hint ? hintId : undefined} className={`${CONTROL} h-10`}>
         {children}
       </select>
     </div>

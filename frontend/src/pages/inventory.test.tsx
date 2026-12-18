@@ -65,12 +65,13 @@ describe("Assets", () => {
     const user = userEvent.setup();
     renderAt("/assets/neu");
     await user.type(await screen.findByLabelText("Name"), "dns02");
-    await user.selectOptions(screen.getByLabelText("Übergeordnetes Asset"), "a1");
+    await user.selectOptions(screen.getByLabelText("Läuft auf"), "a1");
+    await user.selectOptions(screen.getByLabelText("Verbunden mit"), "a1");
     await user.type(screen.getByLabelText("Tags"), "dns, kritisch");
     await user.click(screen.getByRole("button", { name: "Anlegen" }));
     expect(await screen.findByRole("heading", { name: "dns02" })).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({
-      name: "dns02", asset_type: "lxc", parent_id: "a1", tags: ["dns", "kritisch"], hostname: null,
+      name: "dns02", asset_type: "lxc", parent_id: "a1", connected_to_id: "a1", tags: ["dns", "kritisch"], hostname: null,
     });
   });
 

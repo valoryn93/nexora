@@ -7,6 +7,7 @@ import { useAuth } from "../auth/AuthContext";
 import { Link } from "react-router";
 import { useStartJob } from "../components/hooks";
 import { Alert, Badge, Button, Card, DetailRow, formatDateTime } from "../components/ui";
+import UpdateCard from "./UpdateCard";
 
 function StatusRow({ label, ok, text }: { label: string; ok: boolean; text: string }) {
   return (
@@ -124,6 +125,7 @@ export default function SystemPage() {
       </Card>
       {me?.role === "admin" ? (
         <>
+          <UpdateCard />
           <SystemCard />
           <MaintenanceCard />
         </>

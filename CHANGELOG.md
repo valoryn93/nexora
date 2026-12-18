@@ -2,6 +2,19 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
+Version 1.1.0 – 18.12.2026
+- Added: Update-Funktion unter Verwaltung › System: tägliche und manuelle Prüfung auf neue Releases im GitHub-Repository, Versionshinweise, Installation mit einem Klick (nur Admins); Hinweis auf neue Versionen in der Übersicht.
+- Added: Root-Updater nexora-update.service mit nexora-update.path; lädt das Release selbst, prüft Prüfsummen und Archivinhalt und startet update.sh (Sicherung vorher, automatischer Rücksprung bei Fehlern). Status und Protokoll in der Oberfläche.
+- Added: GitHub-Workflow „Release“, der beim Veröffentlichen eines Releases das Installationspaket mit Prüfsumme anhängt.
+- Added: Feld „Verbunden mit“ (Netzanbindung, z. B. LXC hinter einer OPNsense) neben „Läuft auf“ (Host); Liste, Asset-Detail („Läuft hier“, „Hier angebunden“), Topologie und PDF-Bericht zeigen beides.
+- Added: Befehle nexora-manage self-update und update-token (intern für den Updater); Abschnitt [update] in nexora.toml.
+- Changed: „Läuft auf“ nimmt nur noch Geräte an, auf denen etwas laufen kann; Firewalls, Router, Switches, Access Points, Drucker, IoT-Geräte und Clients sind nur bei „Verbunden mit“ wählbar. Bestehende Zuordnungen auf solche Geräte werden bei der Migration nach „Verbunden mit“ verschoben.
+- Changed: Netzwerkgeräte ohne erfasstes Betriebssystem bekommen keine Betriebssystem-Angabe mehr; „Netzwerk-Firmware“ entfällt in Übersicht, Assetliste und Bericht.
+- Changed: Lizenzangabe in den Paketen auf AGPL-3.0 (wie die LICENSE-Datei des Repositorys).
+- Fixed: Topologie: verschachtelte Gäste (z. B. LXC hinter einer OPNsense-VM) überlagerten Geschwister; Gäste werden jetzt als Baum gesetzt, Gäste ohne eigene Kinder zuerst, sodass keine Linie durch einen fremden Knoten läuft.
+- Fixed: PDF-Bericht brach bei Assets ganz ohne Angaben ab (leere Tabelle).
+- Security: Updates: Token AES-256-GCM-verschlüsselt, nie angezeigt oder protokolliert und nur an api.github.com gesendet; Downloads nur von GitHub-Hosts, mit Größenlimit, SHA-256-Prüfung des Pakets und jeder enthaltenen Datei, sicheres Entpacken; das Repository steht in der root-eigenen Konfiguration, die Web-Oberfläche übergibt nur eine geprüfte Versionsnummer; kein Downgrade.
+
 Version 1.0.0 – 17.12.2026
 - Added: Globale Suche in der Kopfzeile (Taste „/“) über Assets, Netze, Dienste und Zugänge; Endpunkt GET /search.
 - Added: Statusampel je Asset (erreichbar, länger nicht gesehen, fehlt, unbekannt, inaktiv) in Assetliste, Asset-Kopf und Topologie; SSH- und SNMP-Abfragen zählen als Lebenszeichen.

@@ -9,6 +9,8 @@ Befehle:
     create-admin    Administrator mit Startpasswort anlegen
     reset-password  Startpasswort für einen Benutzer setzen (Notfallzugang)
     snmp-test       SNMP-Verbindung zu einem Gerät prüfen (Diagnose)
+    self-update     Update-Auftrag der Oberfläche ausführen (root, nexora-update.service)
+    update-token    GitHub-Token für den Updater ausgeben (nur für nexora-update.service)
     version         Version ausgeben
 """
 
@@ -306,6 +308,32 @@ def _cmd_worker(settings: Settings, _: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_update_token(settings: Settings, _: argparse.Namespace) -> int:
+    """Gibt den Token auf stdout aus – nur für den Root-Updater (Aufruf über den Wrapper)."""
+    from nexora.jobs.discovery import secret_store
+    from nexora.update import state
+
+    store = secret_store(settings)
+
+    async def _read(db: AsyncSession) -> str | None:
+        return await state.get_token(db, store)
+
+    token = _with_db(settings, _read)
+    if token:
+        sys.stdout.write(token + "\n")
+    return EXIT_OK
+
+
+def _cmd_self_update(settings: Settings, _: argparse.Namespace) -> int:
+    from nexora.update.apply import main as apply_main
+    from nexora.update.github import UpdateError
+
+    try:
+        return apply_main(settings.update)
+    except UpdateError as exc:
+        raise CliError(str(exc)) from None
+
+
 Handler = Callable[[Settings, argparse.Namespace], int]
 
 
@@ -351,6 +379,9 @@ def _build_parser() -> tuple[argparse.ArgumentParser, dict[str, Handler]]:
     source = p.add_mutually_exclusive_group()
     source.add_argument("--profile", help="Name eines gespeicherten SNMP-Profils")
     source.add_argument("--community", help="Community für v1/v2c (wird nicht gespeichert)")
+
+    add("self-update", _cmd_self_update, "Update-Auftrag ausführen (root, systemd)")
+    add("update-token", _cmd_update_token, "GitHub-Token für den Updater ausgeben (intern)")
 
     sub.add_parser("version", help="Version ausgeben")
     return parser, handlers

@@ -81,6 +81,40 @@ describe("Topologie-Anordnung", () => {
     // Switch über der Mitte seiner Geräte
     expect(pos.sw?.x).toBe(((pos.pve?.x ?? 0) + (pos.nas?.x ?? 0)) / 2);
   });
+
+  it("setzt verschachtelte Gäste als Baum: erst Blätter, dann Gäste mit Kindern", () => {
+    const n = (id: string, asset_type: string) => ({ id, kind: "asset" as const, asset_type, label: id });
+    const nodes = [
+      n("HOST01", "pve_node"), n("opnsense", "firewall"), n("nexora", "lxc"), n("PBS01", "pbs"),
+      n("cloud01", "lxc"), n("dev01", "lxc"), n("dms01", "lxc"), n("dns02", "lxc"),
+      n("Switch", "switch"), n("AP01", "access_point"),
+    ];
+    const edges = [
+      ...["opnsense", "nexora", "PBS01"].map((t) => ({ source: "HOST01", target: t, kind: "host" })),
+      ...["cloud01", "dev01", "dms01", "dns02"].map((t) => ({ source: "opnsense", target: t, kind: "host" })),
+      { source: "Switch", target: "AP01", kind: "connected" },
+    ];
+    const pos = computeLayout(nodes, edges);
+    const y = (id: string) => pos[id]?.y ?? 0;
+    const x = (id: string) => pos[id]?.x ?? 0;
+    // opnsense steht unter nexora und PBS01, obwohl alphabetisch dazwischen
+    expect(y("nexora")).toBeLessThan(y("PBS01"));
+    expect(y("PBS01")).toBeLessThan(y("opnsense"));
+    // Kinder der opnsense direkt darunter, weiter eingerückt, nach ihr
+    for (const c of ["cloud01", "dev01", "dms01", "dns02"]) {
+      expect(x(c)).toBe(x("opnsense") + GUEST_INDENT);
+      expect(y(c)).toBeGreaterThan(y("opnsense"));
+    }
+    // Keine Kollision: alle Positionen verschieden
+    const keys = Object.values(pos).map((p) => `${p.x}:${p.y}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    // Kein fremder Knoten liegt auf dem Strang der opnsense (x der opnsense, unterhalb von ihr)
+    const trunk = Object.entries(pos).filter(([id, p]) => id !== "opnsense" && p.x === x("opnsense") && p.y > y("opnsense"));
+    expect(trunk).toEqual([]);
+    // „Verbunden mit“ zwischen Geräten derselben Ebene: nebeneinander, ohne Überlappung
+    expect(y("AP01")).toBe(y("Switch"));
+    expect(x("AP01")).not.toBe(x("Switch"));
+  });
 });
 
 describe("Topologie", () => {

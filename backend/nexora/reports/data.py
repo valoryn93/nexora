@@ -110,7 +110,9 @@ class AssetSection:
     access: list[tuple[str, str]]
     doc: str | None
     children: list[str] = field(default_factory=list)
-    os: str = "Unbekannt"
+    os: str | None = "Unbekannt"
+    connected_to: str | None = None
+    connected: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -137,7 +139,11 @@ def _access_line(ref: AccessRef) -> tuple[str, str]:
 
 
 async def _section(
-    db: AsyncSession, asset: Asset, names: dict[uuid.UUID, str], children: list[str]
+    db: AsyncSession,
+    asset: Asset,
+    names: dict[uuid.UUID, str],
+    children: list[str],
+    connected: list[str] | None = None,
 ) -> AssetSection:
     interfaces = list(
         (
@@ -221,6 +227,8 @@ async def _section(
         doc=doc.content if doc and doc.content.strip() else None,
         children=children,
         os=asset_service.os_label(asset.asset_type, {f.key: f.value for f in facts}),
+        connected_to=names.get(asset.connected_to_id) if asset.connected_to_id else None,
+        connected=connected or [],
     )
 
 
@@ -230,15 +238,24 @@ async def collect(db: AsyncSession, asset_id: uuid.UUID | None = None) -> Report
     )
     names = {a.id: a.name for a in all_assets}
     children: dict[uuid.UUID, list[str]] = {}
+    connected: dict[uuid.UUID, list[str]] = {}
     for a in all_assets:
         if a.parent_id:
             children.setdefault(a.parent_id, []).append(a.name)
+        if a.connected_to_id:
+            connected.setdefault(a.connected_to_id, []).append(a.name)
 
     if asset_id is not None:
         asset = await db.get(Asset, asset_id)
         if asset is None:
             raise LookupError("Das Asset gibt es nicht.")
-        section = await _section(db, asset, names, sorted(children.get(asset.id, [])))
+        section = await _section(
+            db,
+            asset,
+            names,
+            sorted(children.get(asset.id, [])),
+            sorted(connected.get(asset.id, [])),
+        )
         own = [
             (w.severity, w.message) for w in await warnings.collect(db) if w.asset_id == asset.id
         ]
@@ -251,10 +268,16 @@ async def collect(db: AsyncSession, asset_id: uuid.UUID | None = None) -> Report
             a.name.lower(),
         ),
     )
-    sections = [await _section(db, a, names, sorted(children.get(a.id, []))) for a in ordered]
+    sections = [
+        await _section(
+            db, a, names, sorted(children.get(a.id, [])), sorted(connected.get(a.id, []))
+        )
+        for a in ordered
+    ]
     os_counts: dict[str, int] = {}
     for section in sections:
-        os_counts[section.os] = os_counts.get(section.os, 0) + 1
+        if section.os is not None:
+            os_counts[section.os] = os_counts.get(section.os, 0) + 1
     counts: dict[str, int] = {}
     for a in all_assets:
         label = TYPE_LABEL.get(a.asset_type.value, a.asset_type.value)

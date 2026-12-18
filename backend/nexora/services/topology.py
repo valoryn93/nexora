@@ -24,6 +24,7 @@ from nexora.db.models import (
     User,
 )
 from nexora.services import audit
+from nexora.services.assets import GUEST_TYPES
 from nexora.services.assets import health as asset_health
 
 
@@ -72,7 +73,7 @@ async def graph(db: AsyncSession, *, include_retired: bool = False) -> dict[str,
     edges: dict[tuple[str, str, str], dict[str, Any]] = {}
 
     def add(source: str, target: str, kind: str, label: str | None, **extra: Any) -> None:
-        a, b = sorted((source, target)) if kind != "host" else (source, target)
+        a, b = (source, target) if kind in ("host", "connected") else sorted((source, target))
         key = (a, b, kind)
         if key in edges:
             if label and label not in (edges[key]["label"] or ""):
@@ -86,9 +87,17 @@ async def graph(db: AsyncSession, *, include_retired: bool = False) -> dict[str,
             "label": label,
         } | extra
 
-    # Gäste unter ihrem Host, beschriftet mit Bridge und VLAN
+    # Gäste als Baum unter ihrer Anbindung („Verbunden mit“), sonst unter ihrem Host
+    # („Läuft auf“), beschriftet mit Bridge und VLAN. Physische Geräte mit „Verbunden mit“
+    # bekommen eine eigene Kante; die Karte ordnet sie wie bei LLDP unter ihr Gerät.
     for asset in assets.values():
-        if asset.parent_id and asset.parent_id in assets:
+        guest = asset.parent_id is not None or asset.asset_type in GUEST_TYPES
+        upper = asset.connected_to_id if asset.connected_to_id in assets else None
+        if upper is None and asset.parent_id in assets:
+            upper = asset.parent_id
+        if upper is None:
+            continue
+        if guest:
             labels = sorted(
                 {
                     f"{i.bridge}{f' · VLAN {i.vlan_ids[0]}' if i.vlan_ids else ''}"
@@ -96,7 +105,9 @@ async def graph(db: AsyncSession, *, include_retired: bool = False) -> dict[str,
                     if i.asset_id == asset.id and i.bridge
                 }
             )
-            add(str(asset.parent_id), str(asset.id), "host", ", ".join(labels) or None)
+            add(str(upper), str(asset.id), "host", ", ".join(labels) or None)
+        else:
+            add(str(upper), str(asset.id), "connected", None)
 
     # LLDP und MAC-Tabellen
     links = (

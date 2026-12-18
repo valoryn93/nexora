@@ -36,7 +36,8 @@ export const FIELD_LABEL: Record<string, string> = {
   name: "Name",
   asset_type: "Typ",
   status: "Status",
-  parent_id: "Übergeordnet",
+  parent_id: "Läuft auf",
+  connected_to_id: "Verbunden mit",
   hostname: "Hostname",
   description: "Beschreibung",
   location: "Standort",
@@ -62,6 +63,7 @@ export type Asset = {
   asset_type: AssetType;
   status: AssetStatus;
   parent_id: string | null;
+  connected_to_id: string | null;
   hostname: string | null;
   description: string | null;
   location: string | null;
@@ -83,6 +85,7 @@ export type AssetListItem = Asset & {
   primary_address?: string | null;
   os?: string | null;
   parent_name?: string | null;
+  connected_to_name?: string | null;
   health?: Health;
 };
 export type AssetPage = { items: AssetListItem[]; next_cursor: string | null };
@@ -135,6 +138,8 @@ export type AssetDetail = {
   network: NetworkSummary;
   parent: AssetRef | null;
   children: AssetRef[];
+  connected_to?: AssetRef | null;
+  connected?: AssetRef[];
   interfaces: Interface[];
   addresses: Address[];
   facts: Fact[];
@@ -218,6 +223,7 @@ export type SystemStatus = {
 
 export type Summary = {
   os_counts?: Record<string, number>;
+  update_available?: string | null;
   health_counts?: Partial<Record<Health, number>>;
   sources?: number;
   reports?: number;

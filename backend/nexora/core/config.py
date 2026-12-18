@@ -16,6 +16,7 @@ Standard-DSN kein Passwort.
 from __future__ import annotations
 
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -146,6 +147,30 @@ class ReportSettings(_Section):
     retention_days: int = Field(default=90, ge=0, le=3650)
 
 
+class UpdateSettings(_Section):
+    """Updates aus GitHub-Releases (siehe nexora.update)."""
+
+    # owner/name des Repositorys; steht bewusst in der Datei (root), nicht in der Datenbank
+    repository: str = "valoryn93/nexora"
+    # Auftragsordner (schreibt die API) und Statusordner (schreibt nur der Root-Updater)
+    request_dir: Path = Path("/var/lib/nexora/update-request")
+    state_dir: Path = Path("/var/lib/nexora-update")
+    timeout_seconds: float = Field(default=20.0, ge=1, le=120)
+    max_download_bytes: int = Field(
+        default=512 * 1024 * 1024, ge=1024 * 1024, le=4 * 1024 * 1024 * 1024
+    )
+    install_timeout_seconds: int = Field(default=3600, ge=60, le=6 * 3600)
+    # Liefert dem Root-Updater den Token (läuft als Dienstbenutzer, siehe install.sh)
+    token_command: list[str] = ["/usr/local/sbin/nexora-manage", "update-token"]
+
+    @field_validator("repository")
+    @classmethod
+    def _repository_format(cls, value: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}", value):
+            raise ValueError("erwartet owner/name, z. B. valoryn93/nexora")
+        return value
+
+
 class LoggingSettings(_Section):
     level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     format: Literal["json", "text"] = "json"
@@ -169,6 +194,7 @@ class Settings(BaseSettings):
     snmp: SnmpSettings = SnmpSettings()
     scan: ScanSettings = ScanSettings()
     reports: ReportSettings = ReportSettings()
+    update: UpdateSettings = UpdateSettings()
     logging: LoggingSettings = LoggingSettings()
 
     @classmethod

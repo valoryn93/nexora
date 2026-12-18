@@ -48,6 +48,8 @@ async def _detail(db: Db, asset: Asset) -> AssetDetailOut:
         asset=AssetOut.of(asset),
         parent=_ref(details["parent"]) if details["parent"] else None,
         children=[_ref(c) for c in details["children"]],
+        connected_to=_ref(details["connected_to"]) if details["connected_to"] else None,
+        connected=[_ref(c) for c in details["connected"]],
         interfaces=[InterfaceOut.of(i) for i in details["interfaces"]],
         addresses=addresses,
         facts=[FactOut.of(f) for f in details["facts"]],

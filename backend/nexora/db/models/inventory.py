@@ -117,8 +117,12 @@ class Asset(Base):
     __tablename__ = "asset"
     __table_args__ = (
         CheckConstraint("parent_id IS NULL OR parent_id <> id", name="not_own_parent"),
+        CheckConstraint(
+            "connected_to_id IS NULL OR connected_to_id <> id", name="not_own_connection"
+        ),
         Index("ix_asset_name", "name"),
         Index("ix_asset_parent_id", "parent_id"),
+        Index("ix_asset_connected_to_id", "connected_to_id"),
         Index("ix_asset_tags", "tags", postgresql_using="gin"),
     )
 
@@ -128,7 +132,12 @@ class Asset(Base):
     status: Mapped[AssetStatus] = mapped_column(
         _enum(AssetStatus, "asset_status"), nullable=False, server_default="active"
     )
+    # „Läuft auf“: Host, auf dem das System läuft (z. B. LXC auf einem Proxmox-Knoten)
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("asset.id", ondelete="SET NULL")
+    )
+    # „Verbunden mit“: Gerät, hinter dem das System im Netz hängt (Firewall, Switch …)
+    connected_to_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("asset.id", ondelete="SET NULL")
     )
     hostname: Mapped[str | None] = mapped_column(String(253))

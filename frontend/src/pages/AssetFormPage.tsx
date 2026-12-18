@@ -13,11 +13,15 @@ import {
 } from "../api/inventory";
 import { Alert, Button, Card, Field, Select, TextArea } from "../components/ui";
 
+// Geräte, auf denen nichts laufen kann – nur als „Verbunden mit“ wählbar (wie im Backend)
+const NOT_A_HOST = new Set<AssetType>(["router", "firewall", "switch", "access_point", "printer", "iot", "client"]);
+
 type FormState = {
   name: string;
   asset_type: AssetType;
   status: AssetStatus;
   parent_id: string;
+  connected_to_id: string;
   hostname: string;
   location: string;
   manufacturer: string;
@@ -28,14 +32,14 @@ type FormState = {
 };
 
 const EMPTY: FormState = {
-  name: "", asset_type: "lxc", status: "active", parent_id: "", hostname: "", location: "",
+  name: "", asset_type: "lxc", status: "active", parent_id: "", connected_to_id: "", hostname: "", location: "",
   manufacturer: "", model: "", serial_number: "", tags: "", description: "",
 };
 
 function fromAsset(a: Asset): FormState {
   return {
     name: a.name, asset_type: a.asset_type, status: a.status, parent_id: a.parent_id ?? "",
-    hostname: a.hostname ?? "", location: a.location ?? "", manufacturer: a.manufacturer ?? "",
+    connected_to_id: a.connected_to_id ?? "", hostname: a.hostname ?? "", location: a.location ?? "", manufacturer: a.manufacturer ?? "",
     model: a.model ?? "", serial_number: a.serial_number ?? "", tags: a.tags.join(", "),
     description: a.description ?? "",
   };
@@ -48,6 +52,7 @@ function toPayload(f: FormState) {
     asset_type: f.asset_type,
     status: f.status,
     parent_id: f.parent_id || null,
+    connected_to_id: f.connected_to_id || null,
     hostname: text(f.hostname),
     location: text(f.location),
     manufacturer: text(f.manufacturer),
@@ -109,8 +114,29 @@ function AssetForm({ initial, existing }: { initial: FormState; existing: Asset 
             <option key={v} value={v}>{l}</option>
           ))}
         </Select>
-        <Select label="Übergeordnetes Asset" value={form.parent_id} onChange={(e) => set("parent_id", e.target.value)}>
-          <option value="">– keines –</option>
+        <Field label="Hostname" autoCapitalize="none" value={form.hostname} onChange={(e) => set("hostname", e.target.value)} hint="z. B. dns01.home.lan" />
+        <Select
+          label="Läuft auf"
+          hint="Host, auf dem das System läuft – z. B. der Proxmox-Knoten"
+          value={form.parent_id}
+          onChange={(e) => set("parent_id", e.target.value)}
+        >
+          <option value="">– keinem –</option>
+          {parents.data?.items
+            .filter((a) => a.id !== existing?.id && (!NOT_A_HOST.has(a.asset_type) || a.id === form.parent_id))
+            .map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} ({ASSET_TYPE_LABEL[a.asset_type]})
+              </option>
+            ))}
+        </Select>
+        <Select
+          label="Verbunden mit"
+          hint="Gerät, hinter dem es im Netz hängt – z. B. Firewall oder Switch"
+          value={form.connected_to_id}
+          onChange={(e) => set("connected_to_id", e.target.value)}
+        >
+          <option value="">– keinem –</option>
           {parents.data?.items
             .filter((a) => a.id !== existing?.id)
             .map((a) => (
@@ -119,7 +145,6 @@ function AssetForm({ initial, existing }: { initial: FormState; existing: Asset 
               </option>
             ))}
         </Select>
-        <Field label="Hostname" autoCapitalize="none" value={form.hostname} onChange={(e) => set("hostname", e.target.value)} hint="z. B. dns01.home.lan" />
         <Field label="Standort" value={form.location} onChange={(e) => set("location", e.target.value)} />
         <Field label="Hersteller" value={form.manufacturer} onChange={(e) => set("manufacturer", e.target.value)} />
         <Field label="Modell" value={form.model} onChange={(e) => set("model", e.target.value)} />

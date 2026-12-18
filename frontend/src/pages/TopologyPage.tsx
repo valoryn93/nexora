@@ -14,12 +14,13 @@ import { computeLayout } from "./topologyLayout";
 
 type Node = { id: string; kind: "asset" | "network"; label: string; asset_type: string; status: string; health?: Health; vlans: number[] };
 type Edge = { id: string; source: string; target: string; kind: EdgeKind; label: string | null; manual_id: string | null };
-type EdgeKind = "host" | "lldp" | "fdb" | "network" | "manual";
+type EdgeKind = "host" | "connected" | "lldp" | "fdb" | "network" | "manual";
 type Graph = { nodes: Node[]; edges: Edge[] };
 type ManualEdge = { id: string; source_asset_id: string; source_name: string; target_asset_id: string; target_name: string; label: string | null };
 
 const EDGE_LABEL: Record<EdgeKind, string> = {
   host: "Host → Gast",
+  connected: "Verbunden mit",
   lldp: "LLDP",
   fdb: "MAC-Tabelle",
   network: "Netz",
@@ -186,6 +187,7 @@ function Map({ graph, onOpen }: { graph: Graph; onOpen: (node: Node | null) => v
         },
         // Gäste: senkrechter Strang unter dem Host, waagerecht zum Gast
         { selector: "edge.host", style: { "taxi-turn": "100%", "target-endpoint": "-50% 0%", "source-endpoint": "0% 50%" } },
+        { selector: "edge.connected", style: { width: 1.6 } },
         { selector: "edge.lldp", style: { "line-color": dark ? "#38bdf8" : "#0284c7", width: 1.6 } },
         { selector: "edge.manual", style: { "line-style": "dashed", "line-color": "#d97706" } },
         { selector: "edge.network", style: { "line-style": "dotted" } },
@@ -349,6 +351,7 @@ function NodePanel({ node, graph, names, onClose }: { node: Node; graph: Graph; 
         {detail.data?.network.primary_address && (<><dt className="text-slate-600 dark:text-slate-400">Adresse</dt><dd className="font-mono text-xs">{detail.data.network.primary_address}</dd></>)}
         {detail.data?.asset.hostname && (<><dt className="text-slate-600 dark:text-slate-400">Hostname</dt><dd>{detail.data.asset.hostname}</dd></>)}
         {detail.data?.parent && (<><dt className="text-slate-600 dark:text-slate-400">Läuft auf</dt><dd>{detail.data.parent.name}</dd></>)}
+        {detail.data?.connected_to && (<><dt className="text-slate-600 dark:text-slate-400">Verbunden mit</dt><dd>{detail.data.connected_to.name}</dd></>)}
         {node.vlans.length > 0 && (<><dt className="text-slate-600 dark:text-slate-400">VLAN</dt><dd>{node.vlans.join(", ")}</dd></>)}
       </dl>
       {links.length > 0 && (
@@ -378,7 +381,7 @@ export default function TopologyPage() {
   const { me } = useAuth();
   const [selected, setSelected] = useState<Node | null>(null);
   const graph = useQuery({ queryKey: ["topology", "graph"], queryFn: () => api.get<Graph>("/topology") });
-  const [kinds, setKinds] = useState<Set<EdgeKind>>(new Set(["host", "lldp", "fdb", "manual"]));
+  const [kinds, setKinds] = useState<Set<EdgeKind>>(new Set(["host", "connected", "lldp", "fdb", "manual"]));
   const [showNetworks, setShowNetworks] = useState(false);
   const [vlan, setVlan] = useState("");
   const [type, setType] = useState("");

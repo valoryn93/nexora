@@ -132,6 +132,12 @@ export default function AssetsPage() {
                   {a.parent_id && a.parent_name ? (
                     <Link to={`/assets/${a.parent_id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>{a.parent_name}</Link>
                   ) : "–"}
+                  {a.connected_to_id && a.connected_to_name && (
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">
+                      über{" "}
+                      <Link to={`/assets/${a.connected_to_id}`} className="hover:underline" onClick={(e) => e.stopPropagation()}>{a.connected_to_name}</Link>
+                    </span>
+                  )}
                 </td>
                 <td className="hidden px-3 py-2 text-xs text-slate-600 lg:table-cell dark:text-slate-400">{formatDateTime(a.last_seen_at)}</td>
               </tr>

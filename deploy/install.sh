@@ -20,6 +20,7 @@ readonly PREFIX="/opt/nexora"
 readonly CONFIG_DIR="/etc/nexora"
 readonly CONFIG_FILE="${CONFIG_DIR}/nexora.toml"
 readonly DATA_DIR="/var/lib/nexora"
+readonly UPDATE_STATE_DIR="/var/lib/nexora-update"
 readonly SERVICE_USER="nexora-api"
 readonly WORKER_USER="nexora-worker"
 readonly UNITS=(nexora-api.service nexora-worker.service)
@@ -392,6 +393,9 @@ create_user_and_dirs() {
   # 2770: Worker schreibt, die API (Gruppe) liest und darf Berichte löschen
   install -d -o "$WORKER_USER" -g "$SERVICE_USER" -m 2770 "${DATA_DIR}/reports"
   install -d -o root -g root -m 0700 /var/backups/nexora
+  # Updates: Aufträge legt die API ab; Status und Protokoll schreibt nur der Root-Updater
+  install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0700 "${DATA_DIR}/update-request"
+  install -d -o root -g root -m 0755 "$UPDATE_STATE_DIR"
 }
 
 create_master_key() {
@@ -553,12 +557,17 @@ install_service() {
   for unit in "${UNITS[@]}"; do
     install -o root -g root -m 0644 "${SCRIPT_DIR}/deploy/systemd/${unit}" "${UNIT_DIR}/${unit}"
   done
-  # Tägliche Sicherung: Timer wird installiert, aber nur auf Wunsch aktiviert
+  # Tägliche Sicherung: Timer wird installiert, aber nur auf Wunsch aktiviert.
+  # Updater: nexora-update.path wartet auf Aufträge der Oberfläche.
   local extra
-  for extra in nexora-backup.service nexora-backup.timer; do
+  for extra in nexora-backup.service nexora-backup.timer nexora-update.service nexora-update.path; do
     install -o root -g root -m 0644 "${SCRIPT_DIR}/deploy/systemd/${extra}" "${UNIT_DIR}/${extra}"
   done
   systemctl daemon-reload
+  # Läuft gerade ein Update, startet nexora-update.service dieses Skript; die Path-Unit
+  # wird nur aktiviert, nicht neu gestartet.
+  systemctl enable nexora-update.path >/dev/null
+  systemctl start nexora-update.path || warn "nexora-update.path konnte nicht starten."
   for unit in "${UNITS[@]}"; do
     systemctl enable "$unit" >/dev/null
     start_unit "$unit"

@@ -3,7 +3,7 @@
 Selbst gehostete Plattform, die das Homelab weitgehend automatisch dokumentiert
 und in einer späteren Ausbaustufe Wartung und Updates steuert.
 
-**Stand:** Version 1.0.0 – Dokumentationsplattform vollständig (Phasen 0–10).
+**Stand:** Version 1.1.0 – Dokumentationsplattform mit Updates per Klick aus GitHub-Releases.
 Nexora erfasst Proxmox VE, PBS, OPNsense, Home Assistant, Debian-Systeme (SSH) und
 Netzwerkgeräte (SNMP, LLDP, MAC-Tabellen), scannt private Netze, zeichnet die
 Topologie, führt Dokumentation, Dienste und Zugänge (Passwörter verschlüsselt) je Asset,
@@ -138,7 +138,24 @@ wird das Token unverschlüsselt übertragen; Nexora warnt entsprechend.
 | Tägliche Sicherung | `sudo systemctl enable --now nexora-backup.timer` |
 | Wiederherstellen | `sudo nexora-restore /var/backups/nexora/nexora-backup-….tar.gz [--key DATEI]` |
 | Schlüssel prüfen | `sudo nexora-manage check-secrets` |
-| Aktualisieren | neues Release entpacken, darin `sudo ./update.sh` (mit Sicherung und Rollback) |
+| Aktualisieren | Verwaltung › System › Updates (ab 1.1.0) oder Release entpacken und `sudo ./update.sh` |
+
+### Updates per Klick
+
+Nexora prüft täglich die Releases im Repository aus `[update] repository` in
+`/etc/nexora/nexora.toml` und zeigt neue Versionen in der Übersicht. Admins installieren
+unter **Verwaltung › System › Updates**. Ein eigener Root-Dienst (`nexora-update.service`)
+lädt das Paket, prüft alle Prüfsummen und startet `update.sh` mit Sicherung und Rücksprung.
+
+- Privates Repository: unter Verwaltung › System einen Fine-grained Token hinterlegen –
+  nur für dieses Repository, Berechtigung „Contents: Read-only“.
+- Release veröffentlichen: Version in `backend/pyproject.toml` und
+  `frontend/package.json` erhöhen, `CHANGELOG.md` ergänzen, auf GitHub ein Release mit Tag
+  `vX.Y.Z` veröffentlichen. Der Workflow „Release“ hängt `nexora-X.Y.Z.tar.gz` und die
+  Prüfsumme an; erst dann ist die Version installierbar.
+- Von 1.0.0 auf 1.1.0 einmalig von Hand (`sudo ./update.sh`), weil 1.0.0 die Funktion
+  noch nicht kennt.
+- Protokoll: Oberfläche, `/var/lib/nexora-update/update.log`, `journalctl -u nexora-update`.
 
 Der Master-Schlüssel ist nie im Sicherungsarchiv. Ohne ihn sind gespeicherte Tokens,
 SSH-Schlüssel und Zwei-Faktor-Geheimnisse nach einer Wiederherstellung unlesbar.
@@ -166,3 +183,7 @@ cd frontend && npm ci && npm run dev
 # Release-Archiv
 ./deploy/build-release.sh
 ```
+
+## Lizenz
+
+GNU Affero General Public License v3.0, siehe `LICENSE`.

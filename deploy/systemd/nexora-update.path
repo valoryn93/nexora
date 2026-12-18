@@ -1,0 +1,10 @@
+# Verwaltet von Nexora – startet den Updater, sobald die Oberfläche einen Auftrag ablegt
+[Unit]
+Description=Nexora: Update-Aufträge überwachen
+
+[Path]
+PathExists=/var/lib/nexora/update-request/request.json
+Unit=nexora-update.service
+
+[Install]
+WantedBy=multi-user.target

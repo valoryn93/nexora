@@ -52,3 +52,8 @@ concurrency = 256
 # Ablage der PDF-Berichte und Aufbewahrung in Tagen (0 = unbegrenzt)
 directory = "/var/lib/nexora/reports"
 retention_days = 90
+
+[update]
+# GitHub-Repository mit den Releases (owner/name). Bewusst hier und nicht in der
+# Oberfläche: die Datei gehört root, der Updater läuft als root.
+repository = "valoryn93/nexora"

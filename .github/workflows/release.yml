@@ -1,0 +1,44 @@
+name: Release
+
+# Baut das Installationspaket, sobald auf GitHub ein Release veröffentlicht wird
+# (Tag vX.Y.Z), und hängt es mit Prüfsumme an. Die Update-Funktion von Nexora
+# installiert nur Releases mit diesen beiden Dateien.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.13
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tag und Version vergleichen
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' backend/pyproject.toml | head -n1)"
+          if [[ "$TAG" != "v${version}" ]]; then
+            echo "Tag ${TAG} passt nicht zur Version ${version} in backend/pyproject.toml." >&2
+            exit 1
+          fi
+          echo "VERSION=${version}" >>"$GITHUB_ENV"
+      - name: Paket bauen
+        run: bash deploy/build-release.sh
+      - name: An das Release hängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$TAG" \
+            "dist/nexora-${VERSION}.tar.gz" \
+            "dist/nexora-${VERSION}.tar.gz.sha256" \
+            --clobber
