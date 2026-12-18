@@ -25,6 +25,27 @@ Das Skript fragt Hostname und IP-Adresse ab und schlägt passende Werte vor; Ent
 angeboten. Für automatisierte Läufe: `sudo ./install.sh --yes` (ohne
 Rückfragen), optional mit `--hostname`, `--address` oder `--no-address`.
 
+### Blanko-Installation mit einem Befehl
+
+In einem frischen Debian-13-LXC (als root) lädt `deploy/get-nexora.sh` das neueste
+Release, prüft die SHA-256-Prüfsumme, schlägt Hostname samt DNS-Suffix und
+IP-Adresse des Containers vor (Enter übernimmt) und startet `install.sh`, das die
+Werte vor der Installation noch einmal bestätigen lässt.
+
+```bash
+# Öffentliches Repository
+curl -fsSL https://raw.githubusercontent.com/valoryn93/nexora/main/deploy/get-nexora.sh | bash
+
+# Privates Repository: Fine-grained Token (nur dieses Repo, "Contents: Read-only")
+export NEXORA_GITHUB_TOKEN='<token>'
+curl -fsSL -H "Authorization: Bearer ${NEXORA_GITHUB_TOKEN}" \
+  https://raw.githubusercontent.com/valoryn93/nexora/main/deploy/get-nexora.sh | bash
+```
+
+Optionale Variablen: `NEXORA_VERSION` (z. B. `1.2.0`), `NEXORA_HOSTNAME`,
+`NEXORA_ADDRESS`. Weitere Argumente gehen an `install.sh`. Ohne Terminal läuft die
+Installation mit den erkannten bzw. vorgegebenen Werten ohne Rückfragen.
+
 Danach ist Nexora unter `https://<hostname>/` erreichbar. Das Root-Zertifikat
 der internen CA liegt unter `/etc/nexora/ca-root.crt` und muss auf den Geräten
 als vertrauenswürdige Zertifizierungsstelle importiert werden.
