@@ -546,10 +546,17 @@ docs/           Sicherheitsprüfungen, diese Dokumentation (build_docs.py)
 
     # 10 --------------------------------------------------------------
     h1("10 Installationsanleitung")
-    p("Release-Archiv `nexora-1.2.0.zip` auf den Debian-13-LXC kopieren und installieren:")
+    p("Blanko-Installation in einem frischen Debian-13-LXC mit einem Befehl (als root). "
+      "`get-nexora.sh` lädt das neueste Release, prüft die SHA-256-Prüfsumme, schlägt Hostname "
+      "mit DNS-Suffix und IP-Adresse vor und startet `install.sh`:")
     code("""
-apt install unzip
-unzip nexora-1.2.0.zip && cd nexora-1.2.0
+curl -fsSL https://raw.githubusercontent.com/valoryn93/nexora/main/deploy/get-nexora.sh | bash
+""")
+    p("Bei einem privaten Repository gibt man vorher einen Fine-grained Token (nur dieses "
+      "Repository, Contents: Read-only) als `NEXORA_GITHUB_TOKEN` an. Alternativ das Archiv "
+      "`nexora-1.2.1.tar.gz` von Hand kopieren und installieren:")
+    code("""
+tar -xzf nexora-1.2.1.tar.gz && cd nexora-1.2.1
 sha256sum -c SHA256SUMS
 sudo ./install.sh
 """)

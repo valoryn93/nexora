@@ -19,7 +19,7 @@ from sqlalchemy import select
 from nexora.api.app import create_app
 from nexora.core.config import DiscoverySettings, Settings, SnmpSettings
 from nexora.db.models import Asset, AuditEvent, Job, JobStatus, Role, Secret
-from nexora.discovery.http import ApiClient
+from nexora.discovery.http import ApiClient, DiscoveryError
 from nexora.discovery.opnsense import OpnsenseCollector, interface_addresses
 from nexora.jobs.worker import Worker
 from nexora.services import snmp as snmp_service
@@ -173,6 +173,73 @@ async def test_opnsense_missing_rights_and_lease_fallback(opn: FakeServer) -> No
     assert result.observations[0].facts["opnsense.dhcp"] == "Kea"
     assert len(result.clients or []) == 2
     assert any("ARP" in w for w in result.warnings)
+
+
+async def test_opnsense_legacy_interfaces_without_overview_api(opn: FakeServer) -> None:
+    """Vor OPNsense 24.1 gibt es interfaces_info nicht (404): Ersatz über die Diagnose-API."""
+    routes = opnsense_routes()
+    del routes["/api/interfaces/overview/interfaces_info"]
+    routes["/api/diagnostics/interface/getInterfaceConfig"] = {
+        "vtnet1": {
+            "macaddr": "bc:24:11:fe:00:01",
+            "mtu": "1500",
+            "ipv4": [{"ipaddr": "192.168.10.1", "subnetbits": 24}],
+            "ipv6": [{"ipaddr": "fe80::1", "subnetbits": 64}],
+        },
+        "vlan0.20": {
+            "macaddr": "bc:24:11:fe:00:01",
+            "vlan": {"tag": 20},
+            "ipv4": [{"ipaddr": "192.168.20.1", "subnetbits": 24}],
+        },
+        "lo0": {"ipv4": [{"ipaddr": "127.0.0.1", "subnetbits": 8}]},
+    }
+    routes["/api/diagnostics/interface/getInterfaceNames"] = {"vtnet1": "LAN", "opt1": "vlan0.20"}
+    opn.routes = routes
+    client = ApiClient(
+        opn.url,
+        default_port=443,
+        authorization=opnsense_auth(),
+        fingerprint=opn.fingerprint,
+        timeout=5,
+        max_response_bytes=1 << 20,
+        allow_loopback=True,
+        path_prefix="/api/",
+    )
+
+    async def log(message: str, level: str) -> None:
+        return None
+
+    result = await OpnsenseCollector(client, log).collect()
+    firewall = result.observations[0]
+    assert [i.name for i in firewall.interfaces] == ["vtnet1", "vlan0.20"]
+    assert [i.description for i in firewall.interfaces] == ["LAN", "opt1"]
+    assert firewall.interfaces[1].vlan_ids == [20]
+    assert {(n.cidr, n.vlan_id) for n in result.networks or []} == {
+        ("192.168.10.0/24", None),
+        ("192.168.20.0/24", 20),
+    }
+
+
+async def test_opnsense_no_interface_api_at_all(opn: FakeServer) -> None:
+    routes = opnsense_routes()
+    del routes["/api/interfaces/overview/interfaces_info"]
+    opn.routes = routes
+    client = ApiClient(
+        opn.url,
+        default_port=443,
+        authorization=opnsense_auth(),
+        fingerprint=opn.fingerprint,
+        timeout=5,
+        max_response_bytes=1 << 20,
+        allow_loopback=True,
+        path_prefix="/api/",
+    )
+
+    async def log(message: str, level: str) -> None:
+        return None
+
+    with pytest.raises(DiscoveryError, match="404"):
+        await OpnsenseCollector(client, log).collect()
 
 
 async def test_opnsense_flow_networks_and_clients(

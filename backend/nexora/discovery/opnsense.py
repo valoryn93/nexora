@@ -30,6 +30,13 @@ _HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 
 VERSION_PATHS = ("/api/core/firmware/info", "/api/core/firmware/status")
 INTERFACES_PATH = "/api/interfaces/overview/interfaces_info"
+# Ältere OPNsense-Versionen (vor 24.1) kennen die Übersicht nicht (404): Ersatz über die
+# Diagnose-API. Die Antwort ist ein Objekt je Schnittstelle (Schlüssel = Gerätename).
+LEGACY_INTERFACE_PATHS = (
+    "/api/diagnostics/interface/getInterfaceConfig",
+    "/api/diagnostics/interface/get_interface_config",
+)
+LEGACY_NAMES_PATH = "/api/diagnostics/interface/getInterfaceNames"
 ARP_PATH = "/api/diagnostics/interface/get_arp"
 # Reihenfolge: Dnsmasq (ab 25.1 Standard), Kea, ISC
 LEASE_PATHS = (
@@ -114,6 +121,8 @@ def interface_addresses(entry: dict[str, Any]) -> list[str]:
 def _vlan(entry: dict[str, Any]) -> int | None:
     for key in ("vlan_tag", "vlan", "tag"):
         value = entry.get(key)
+        if isinstance(value, dict):
+            value = value.get("tag")
         if isinstance(value, (int, str)) and str(value).isdigit() and 1 <= int(value) <= 4094:
             return int(value)
     device = str(entry.get("device") or "")
@@ -148,6 +157,37 @@ class OpnsenseCollector:
                 await self._warn(f"{label} nicht lesbar: {exc}", partial=partial)
         return None
 
+    async def _legacy_interfaces(self) -> list[dict[str, Any]] | None:
+        """Schnittstellen älterer OPNsense-Versionen aus der Diagnose-API (oder None)."""
+        config: Any = None
+        for path in LEGACY_INTERFACE_PATHS:
+            config = await self._optional(path, "Schnittstellen (ältere API)", partial=True)
+            if isinstance(config, dict) and config:
+                break
+        if not isinstance(config, dict) or not config:
+            return None
+        names = await self._optional(LEGACY_NAMES_PATH, "Schnittstellennamen", partial=False)
+        by_device: dict[str, str] = {}
+        if isinstance(names, dict):
+            for key, value in names.items():
+                if not isinstance(value, str):
+                    continue
+                # Je nach Version Gerät → Beschreibung oder Beschreibung → Gerät.
+                if str(key) in config:
+                    by_device[str(key)] = value
+                elif value in config:
+                    by_device.setdefault(value, str(key))
+        rows: list[dict[str, Any]] = []
+        for device, entry in config.items():
+            if not isinstance(entry, dict):
+                continue
+            row = dict(entry)
+            row.setdefault("device", str(device))
+            if not row.get("description") and device in by_device:
+                row["description"] = by_device[device]
+            rows.append(row)
+        return rows
+
     async def collect(self) -> CollectionResult:
         host = self.client.endpoint.host
         prefix = f"opnsense:{host}:"
@@ -163,14 +203,17 @@ class OpnsenseCollector:
                     break
 
         data = await self._optional(INTERFACES_PATH, "Schnittstellen", partial=True)
-        if data is None:
+        rows = _rows(data) if data is not None else await self._legacy_interfaces()
+        if rows is None:
             raise DiscoveryError(
-                "Die Schnittstellen der OPNsense sind nicht lesbar. "
-                "Rechte des API-Benutzers prüfen."
+                "Die Schnittstellen der OPNsense sind nicht lesbar: weder die Übersicht "
+                "(ab OPNsense 24.1) noch die ältere Diagnose-API antworten. Ein 404 heißt, "
+                "dass der Endpunkt in dieser Version fehlt; ein 403, dass dem API-Benutzer "
+                "das Recht fehlt (steht dann als Hinweis im Protokoll)."
             )
         interfaces: list[ObservedInterface] = []
         networks: list[ObservedNetwork] = []
-        for entry in _rows(data):
+        for entry in rows:
             device = str(entry.get("device") or entry.get("identifier") or "")
             if not _NAME_RE.match(device) or device.startswith(("lo", "enc", "pflog", "pfsync")):
                 continue
