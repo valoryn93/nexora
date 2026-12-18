@@ -48,6 +48,27 @@ log "Wheels für das Zielsystem herunterladen"
   --platform manylinux2014_x86_64 --platform any \
   -r "${STAGE}/requirements.txt" -d "${STAGE}/wheels")
 
+log "Probeinstallation: nur Paket-Wheels, ohne Internet, jedes Modul importieren"
+# Fängt fehlende Laufzeitabhängigkeiten ab (z. B. ein Paket, das nur in der
+# Entwicklungsumgebung installiert ist) – genau so installiert install.sh.
+PROBE="$(mktemp -d)"
+uv venv --quiet --python 3.13 "${PROBE}/venv"
+uv pip install --quiet --python "${PROBE}/venv/bin/python" --offline --no-index \
+  --find-links "${STAGE}/wheels" --require-hashes -r "${STAGE}/requirements.txt" \
+  || die "Abhängigkeiten lassen sich nicht offline installieren."
+uv pip install --quiet --python "${PROBE}/venv/bin/python" --offline --no-index --no-deps \
+  "${STAGE}/wheels/nexora-${VERSION}-py3-none-any.whl"
+(cd "$PROBE" && "${PROBE}/venv/bin/python" -I - <<'PY') || die "Probeimport fehlgeschlagen – fehlt eine Abhängigkeit in pyproject.toml?"
+import importlib, pkgutil, nexora
+names = [m.name for m in pkgutil.walk_packages(nexora.__path__, "nexora.")
+         if ".migrations.versions." not in m.name]
+for name in names:
+    importlib.import_module(name)
+print(f"{len(names)} Module importiert")
+PY
+"${PROBE}/venv/bin/nexora-manage" version >/dev/null || die "nexora-manage startet nicht."
+rm -rf "$PROBE"
+
 log "Dateien zusammenstellen"
 install -m 0755 "${ROOT}/deploy/install.sh" "${STAGE}/install.sh"
 mkdir -p "${STAGE}/deploy"

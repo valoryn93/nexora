@@ -1,6 +1,6 @@
 [project]
 name = "nexora"
-version = "1.1.0"
+version = "1.1.1"
 description = "Nexora – selbst gehostete Dokumentations- und Wartungsplattform für das Homelab"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
@@ -20,6 +20,8 @@ dependencies = [
     "asyncssh>=2.21,<3",
     "pysnmp>=7.1,<8",
     "reportlab>=4.4,<5",
+    # GitHub-Client der Update-Funktion
+    "httpx>=0.28,<1.0",
 ]
 
 [project.scripts]
@@ -30,7 +32,6 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.25",
     "pytest-cov>=6.0",
-    "httpx>=0.28",
     "ruff>=0.8",
     "mypy>=1.14",
     "pip-audit>=2.7",

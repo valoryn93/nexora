@@ -2,6 +2,10 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
+Version 1.1.1 – 18.12.2026
+- Fixed: Installation von 1.1.0 scheiterte mit „No module named 'httpx'“: die Bibliothek für die Update-Funktion war nur als Entwicklungsabhängigkeit eingetragen und fehlte im Paket. Jetzt Laufzeitabhängigkeit.
+- Added: Der Paketbau installiert das Paket probeweise offline aus den mitgelieferten Wheels in eine leere Umgebung und importiert jedes Modul; fehlt eine Abhängigkeit, bricht der Bau ab.
+
 Version 1.1.0 – 18.12.2026
 - Added: Update-Funktion unter Verwaltung › System: tägliche und manuelle Prüfung auf neue Releases im GitHub-Repository, Versionshinweise, Installation mit einem Klick (nur Admins); Hinweis auf neue Versionen in der Übersicht.
 - Added: Root-Updater nexora-update.service mit nexora-update.path; lädt das Release selbst, prüft Prüfsummen und Archivinhalt und startet update.sh (Sicherung vorher, automatischer Rücksprung bei Fehlern). Status und Protokoll in der Oberfläche.
