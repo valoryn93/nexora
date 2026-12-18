@@ -8,6 +8,7 @@ import type { Job } from "../api/inventory";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, formatDateTime } from "../components/ui";
 import { confirmDialog } from "../components/confirm";
+import { EmergencyExportCard } from "./KnowledgePages";
 
 export type ReportEntry = {
   id: string;
@@ -208,6 +209,7 @@ export default function ReportsPage() {
           ))}
         </ul>
       </Card>
+      <EmergencyExportCard />
     </>
   );
 }

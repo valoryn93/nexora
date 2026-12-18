@@ -119,7 +119,7 @@ wird das Token unverschlüsselt übertragen; Nexora warnt entsprechend.
 
 ## Netzwerkscan, Topologie, Berichte
 
-- **Suche**: `/` drücken und Name, IP-Adresse, Dienst oder Zugang tippen.
+- **Suche**: `/` drücken und Name, IP-Adresse, Dienst, Zugang oder Eintrag tippen.
 - **Scan** (Discovery › Quellen › Netzwerkscan): private Netze bis /22, TCP-Verbindungsaufbau
   auf typische Ports; danach zeigt Nexora die gefundenen Geräte unter Clients, neue
   hervorgehoben. Ein Scan kann von IDS als Angriff gewertet werden.
@@ -128,6 +128,23 @@ wird das Token unverschlüsselt übertragen; Nexora warnt entsprechend.
 - **Berichte** (Verwaltung › Berichte): PDF-Gesamtbericht als Kurzfassung oder vollständig
   (vollständig auch wöchentlich automatisch), Vorschau im Browser, Bericht je Asset; Ablage `/var/lib/nexora/reports`, Aufbewahrung `[reports]` in der
   Konfiguration.
+
+## Dokumentation, Standorte, Notfallexport
+
+- **Standorte** (Inventar › Standorte): z. B. Wohnhaus und Ferienhaus; Assets, Netze und
+  Einträge zuordnen und danach filtern.
+- **Netze** mit DNS-Suffix, DHCP-Bereich (Kurzform `192.168.20.10-199`), IPv6-Präfix und
+  Netzart; **Assets** mit Funktion; **Zugänge** mit Kategorie und weiteren Geheimnissen.
+- **Dokumentation** (Dokumentation › Einträge): alles, was kein Gerät ist – Internetzugang,
+  WLAN (mit QR-Code zum Verbinden), E-Mail und Provider, Lizenzen, USV, Sicherungskonzept,
+  Software-Anleitungen, Konten, wichtige Hinweise. Geheimnisfelder werden verschlüsselt
+  gespeichert und nur mit dem Recht „Passwörter abrufen“ in die Zwischenablage kopiert.
+  Vorlagen lassen sich unter Dokumentation › Vorlagen anpassen oder neu anlegen.
+- **Wichtig** angeheftete Einträge stehen oben in der Übersicht; Datumsfelder mit
+  Ablaufwarnung melden sich 30 Tage vorher.
+- **Notfallexport** (Verwaltung › Berichte): alle Angaben samt Passwörtern als PDF und JSON
+  in einem 7z-Archiv mit AES-256 (auch die Dateinamen). Offline aufbewahren, Passphrase
+  getrennt davon. Öffnen mit 7-Zip, NanaZip, Keka oder `7z x`.
 
 ## Sicherung, Wiederherstellung, Aktualisierung
 

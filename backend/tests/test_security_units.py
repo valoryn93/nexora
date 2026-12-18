@@ -209,7 +209,7 @@ def test_cli_create_admin_and_reset(
     capsys.readouterr()
 
     assert main(["status"]) == EXIT_OK
-    assert json.loads(capsys.readouterr().out)["database_revision"] == "0013_update_check"
+    assert json.loads(capsys.readouterr().out)["database_revision"] == "0014_knowledge"
 
 
 def test_totp_qr_is_standalone_svg() -> None:

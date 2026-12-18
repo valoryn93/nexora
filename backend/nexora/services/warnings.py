@@ -24,6 +24,7 @@ class Warning:
     message: str
     asset_id: uuid.UUID | None = None
     asset_name: str | None = None
+    record_id: uuid.UUID | None = None
 
 
 def _int(value: Any) -> int:
@@ -128,5 +129,18 @@ async def collect(db: AsyncSession) -> list[Warning]:
                         asset.name,
                     )
                 )
+    from nexora.services.knowledge import expiries
+
+    for item in await expiries(db):
+        when = f"{item.due:%d.%m.%Y}"
+        result.append(
+            Warning(
+                "expiry_overdue" if item.overdue else "expiry_soon",
+                "critical" if item.overdue else "warning",
+                f"{item.template} „{item.title}“: {item.field} "
+                + (f"war am {when} fällig." if item.overdue else f"am {when}."),
+                record_id=item.record_id,
+            )
+        )
     order = {"critical": 0, "warning": 1}
     return sorted(result, key=lambda w: order.get(w.severity, 2))

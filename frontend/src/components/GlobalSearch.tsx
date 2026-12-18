@@ -11,6 +11,8 @@ type SearchResult = {
   networks: { id: string; name: string; cidr: string }[];
   services: { id: string; name: string; asset_id: string; asset_name: string; url: string | null }[];
   access: { id: string; name: string; asset_id: string | null; asset_name: string | null; username: string | null }[];
+  records?: { id: string; title: string; template: string }[];
+  sites?: { id: string; name: string }[];
 };
 
 type Hit = { key: string; group: string; title: string; detail: string; to: string };
@@ -27,6 +29,8 @@ function flatten(r: SearchResult): Hit[] {
       detail: [z.asset_name ?? "allgemein", z.username].filter(Boolean).join(" · "),
       to: z.asset_id ? `/assets/${z.asset_id}?bereich=services` : "/zugaenge",
     })),
+    ...(r.records ?? []).map((d) => ({ key: `d-${d.id}`, group: "Dokumentation", title: d.title, detail: d.template, to: `/doku/${d.id}` })),
+    ...(r.sites ?? []).map((x) => ({ key: `o-${x.id}`, group: "Standorte", title: x.name, detail: "Standort", to: `/assets?standort=${x.id}` })),
   ];
 }
 

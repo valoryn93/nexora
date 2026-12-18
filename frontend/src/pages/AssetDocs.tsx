@@ -3,7 +3,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api, errorMessage } from "../api/client";
-import { safeHref, type AccessEntry, type AssetDocument, type ServiceEntry } from "../api/docs";
+import {
+  ACCESS_CATEGORY_LABEL,
+  safeHref,
+  type AccessCategory,
+  type AccessEntry,
+  type AssetDocument,
+  type ServiceEntry,
+} from "../api/docs";
+import CopySecret from "../components/CopySecret";
 import { ASSET_TYPE_LABEL, type AssetDetail, type AssetPage, type AssetType } from "../api/inventory";
 import { useDebounced } from "../components/hooks";
 import { useAuth } from "../auth/AuthContext";
@@ -194,32 +202,34 @@ type AccessForm = {
   notes: string;
   password: string;
   remove_password: boolean;
+  category: AccessCategory;
 };
-const EMPTY_ACCESS: AccessForm = { asset_id: "", name: "", username: "", url: "", storage_location: "", notes: "", password: "", remove_password: false };
+const EMPTY_ACCESS: AccessForm = { asset_id: "", name: "", username: "", url: "", storage_location: "", notes: "", password: "", remove_password: false, category: "other" };
 
-/** Passwort abrufen und in die Zwischenablage legen (nur mit dem Recht des Benutzers). */
-function CopyPassword({ refId, name }: { refId: string; name: string }) {
-  const [state, setState] = useState<"idle" | "copied" | "error">("idle");
-  const [message, setMessage] = useState<string | null>(null);
-  const copy = async () => {
-    setMessage(null);
+/** Weiteres Geheimnis (PIN, Wiederherstellungsschlüssel …) zu einem Zugang hinzufügen. */
+function AddExtraSecret({ access, onDone }: { access: AccessEntry; onDone: () => Promise<void> }) {
+  const [label, setLabel] = useState("");
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setError(null);
     try {
-      const { password } = await api.post<{ password: string }>(`/access-refs/${refId}/reveal`);
-      await navigator.clipboard.writeText(password);
-      setState("copied");
-      window.setTimeout(() => setState("idle"), 3000);
+      await api.post(`/access-refs/${access.id}/secrets`, { label: label.trim(), value });
+      setLabel("");
+      setValue("");
+      await onDone();
     } catch (err) {
-      setState("error");
-      setMessage(errorMessage(err));
+      setError(errorMessage(err));
     }
   };
   return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <Button variant="secondary" size="sm" onClick={copy} aria-label={`Passwort von ${name} kopieren`}>
-        {state === "copied" ? "Kopiert ✓" : "Passwort kopieren"}
-      </Button>
-      {message && <span className="text-xs text-red-700 dark:text-red-300">{message}</span>}
-    </span>
+    <form onSubmit={submit} aria-label={`Weiteres Geheimnis für ${access.name}`} className="mt-2 grid gap-2 sm:grid-cols-3 items-end">
+      <Field label="Bezeichnung" value={label} onChange={(e) => setLabel(e.target.value)} hint="z. B. PIN, Wiederherstellungsschlüssel" required />
+      <Field label="Wert" type="password" autoComplete="new-password" value={value} onChange={(e) => setValue(e.target.value)} required />
+      <Button type="submit" variant="secondary" disabled={!label.trim() || !value}>Verschlüsselt speichern</Button>
+      {error && <div className="sm:col-span-3"><Alert>{error}</Alert></div>}
+    </form>
   );
 }
 
@@ -236,7 +246,10 @@ export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolea
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [copying, setCopying] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+  const [category, setCategory] = useState<"" | AccessCategory>("");
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["access"] });
+  const shown = (refs.data ?? []).filter((r) => !category || r.category === category);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -244,6 +257,7 @@ export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolea
     setError(null);
     const body = {
       name: form.name.trim(),
+      category: form.category,
       username: form.username.trim() || null,
       url: form.url.trim() || null,
       storage_location: form.storage_location.trim() || null,
@@ -282,6 +296,9 @@ export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolea
         <form onSubmit={submit} aria-label="Zugang" className="mb-4 grid gap-3 sm:grid-cols-2 items-end">
           {!assetId && <AssetPicker value={form.asset_id} onChange={(v) => setForm({ ...form, asset_id: v })} optional />}
           <Field label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} hint="z. B. Web-Oberfläche" required />
+          <Select label="Kategorie" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as AccessCategory })}>
+            {Object.entries(ACCESS_CATEGORY_LABEL).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+          </Select>
           <Field label="Benutzername" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" />
           <Field label="Adresse" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} hint="https://… oder ssh://…" />
           <Field label="Ablageort" value={form.storage_location} onChange={(e) => setForm({ ...form, storage_location: e.target.value })} hint="z. B. Vaultwarden › Homelab › OPNsense" />
@@ -306,12 +323,23 @@ export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolea
           </div>
         </form>
       )}
+      {(refs.data?.length ?? 0) > 3 && (
+        <div className="mb-3 max-w-xs">
+          <Select label="Kategorie anzeigen" value={category} onChange={(e) => setCategory(e.target.value as "" | AccessCategory)}>
+            <option value="">Alle</option>
+            {Object.entries(ACCESS_CATEGORY_LABEL).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+          </Select>
+        </div>
+      )}
       {refs.data?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-400">Keine Zugänge erfasst.</p>}
       <ul className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
-        {refs.data?.map((r) => (
+        {shown.map((r) => (
           <li key={r.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
             <dl className="min-w-0 flex-1">
-              <p className="font-medium">{r.name}</p>
+              <p className="flex flex-wrap items-center gap-2 font-medium">
+                {r.name}
+                {r.category && r.category !== "other" && <Badge tone="info">{ACCESS_CATEGORY_LABEL[r.category]}</Badge>}
+              </p>
               {!assetId && (
                 <p className="text-xs">
                   {r.asset ? <Link to={`/assets/${r.asset.id}`} className="text-sky-700 underline dark:text-sky-400">{r.asset.name}</Link> : "allgemein"}
@@ -324,23 +352,51 @@ export function AccessCard({ assetId, admin }: { assetId?: string; admin: boolea
                 <DetailRow label="Passwort">
                   <span className="inline-flex flex-wrap items-center gap-2">
                     <span className="font-mono tracking-widest text-slate-500">••••••••</span>
-                    {canReveal ? <CopyPassword refId={r.id} name={r.name} /> : <Badge>verschlüsselt hinterlegt</Badge>}
+                    {canReveal ? (
+                      <CopySecret path={`/access-refs/${r.id}/reveal`} field="password" label={`Passwort von ${r.name}`} buttonText="Passwort kopieren" />
+                    ) : (
+                      <Badge>verschlüsselt hinterlegt</Badge>
+                    )}
                   </span>
                 </DetailRow>
               )}
+              {(r.extra_secrets ?? []).map((x) => (
+                <DetailRow key={x.id} label={x.label}>
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <span className="font-mono tracking-widest text-slate-500">••••••••</span>
+                    {canReveal ? (
+                      <CopySecret path={`/access-refs/${r.id}/secrets/${x.id}/reveal`} field="value" label={`${x.label} von ${r.name}`} />
+                    ) : (
+                      <Badge>verschlüsselt hinterlegt</Badge>
+                    )}
+                    {admin && (
+                      <Button variant="ghost" size="sm" onClick={async () => {
+                        if (!(await confirmDialog({ title: `${x.label} entfernen?`, message: "Der verschlüsselte Wert wird gelöscht.", confirmLabel: "Entfernen", danger: true }))) return;
+                        try { await api.delete(`/access-refs/${r.id}/secrets/${x.id}`); await refresh(); } catch (err) { setError(errorMessage(err)); }
+                      }}>Entfernen</Button>
+                    )}
+                  </span>
+                </DetailRow>
+              ))}
               {r.notes && <DetailRow label="Notizen"><span className="whitespace-pre-wrap">{r.notes}</span></DetailRow>}
             </dl>
             {admin && (
               <div className="flex flex-wrap gap-1">
+                <Button variant="ghost" size="sm" onClick={() => setAdding(adding === r.id ? null : r.id)}>Geheimnis +</Button>
                 <Button variant="ghost" size="sm" onClick={() => setCopying(copying === r.id ? null : r.id)}>Kopieren …</Button>
                 <Button variant="ghost" size="sm" onClick={() => {
                   setEditing(r);
-                  setForm({ asset_id: r.asset?.id ?? "", name: r.name, username: r.username ?? "", url: r.url ?? "", storage_location: r.storage_location ?? "", notes: r.notes ?? "", password: "", remove_password: false });
+                  setForm({ asset_id: r.asset?.id ?? "", name: r.name, username: r.username ?? "", url: r.url ?? "", storage_location: r.storage_location ?? "", notes: r.notes ?? "", password: "", remove_password: false, category: r.category ?? "other" });
                 }}>Bearbeiten</Button>
                 <Button variant="ghost" size="sm" onClick={async () => {
-                  if (!(await confirmDialog({ title: `Zugang ${r.name} entfernen?`, message: r.has_password ? "Das hinterlegte Passwort wird ebenfalls gelöscht." : undefined, confirmLabel: "Entfernen", danger: true }))) return;
+                  if (!(await confirmDialog({ title: `Zugang ${r.name} entfernen?`, message: r.has_password || (r.extra_secrets ?? []).length ? "Hinterlegte Passwörter und Geheimnisse werden ebenfalls gelöscht." : undefined, confirmLabel: "Entfernen", danger: true }))) return;
                   try { await api.delete(`/access-refs/${r.id}`); await refresh(); } catch (err) { setError(errorMessage(err)); }
                 }}>Entfernen</Button>
+              </div>
+            )}
+            {adding === r.id && (
+              <div className="w-full">
+                <AddExtraSecret access={r} onDone={async () => { setAdding(null); await refresh(); }} />
               </div>
             )}
             {copying === r.id && (

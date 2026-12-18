@@ -15,10 +15,23 @@ export type ServiceEntry = {
   version: number;
 };
 
+export type AccessCategory = "admin" | "service" | "device" | "web" | "provider" | "other";
+
+export const ACCESS_CATEGORY_LABEL: Record<AccessCategory, string> = {
+  admin: "Administrator",
+  service: "Dienstkonto",
+  device: "Gerät",
+  web: "Webportal",
+  provider: "Anbieter",
+  other: "Sonstiges",
+};
+
 export type AccessEntry = {
   id: string;
   asset: AssetLink | null;
   name: string;
+  category: AccessCategory;
+  extra_secrets: { id: string; label: string }[];
   username: string | null;
   url: string | null;
   storage_location: string | null;
@@ -33,6 +46,7 @@ export type HomelabWarning = {
   message: string;
   asset_id: string | null;
   asset_name: string | null;
+  record_id?: string | null;
 };
 
 /** Nur http(s)-Adressen werden als Link dargestellt. */

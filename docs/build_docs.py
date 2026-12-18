@@ -278,8 +278,8 @@ def facts(items: list[tuple[str, str]]) -> None:
 # ====================================================================== Inhalt
 # Testergebnisse dieses Standes (Läufe vom Erstellungstag, siehe Abschnitt 15)
 RESULTS = {
-    "backend": "467 Tests bestanden, Abdeckung 92 %",
-    "frontend": "93 Tests bestanden",
+    "backend": "482 Tests bestanden, Abdeckung 92 %",
+    "frontend": "103 Tests bestanden",
     "install": "18 Tests bestanden",
     "backup": "24 Tests bestanden",
     "update": "13 Tests bestanden",
@@ -303,15 +303,20 @@ def build() -> None:
       "Verbindung zu IT Glue. Ziel der Version 1.0 ist eine vollständige, aktuelle und "
       "nachvollziehbare Dokumentation: Was läuft wo, wie hängt es zusammen, wie ist es "
       "gesichert und wo finden sich die Zugänge. Version 1.1 ergänzt Updates per Klick aus "
-      "GitHub-Releases und trennt „Läuft auf“ von „Verbunden mit“.")
+      "GitHub-Releases und trennt „Läuft auf“ von „Verbunden mit“. Version 1.2 macht eine "
+      "zusätzliche Word-Dokumentation überflüssig: Standorte, frei definierbare Vorlagen für "
+      "Internetzugang, WLAN, Lizenzen, USV, Sicherungskonzept, Software-Anleitungen und Konten, "
+      "wichtige Hinweise, Ablaufwarnungen und ein verschlüsselter Notfallexport mit allen "
+      "Zugangsdaten.")
     p("In einer späteren Ausbaustufe (2.x) soll Nexora auch Wartung und Updates steuern "
       "(Patch-Management mit Freigabe, Backup-Gate und Neustart-Steuerung). Die Architektur "
       "ist darauf vorbereitet (Job-Engine, Paketbestand je Asset, SSH-Zugang), die Funktionen "
       "selbst sind nicht Bestandteil von 1.0.")
     facts([
         ("Quellen", "6"),
-        ("Asset-Typen", "15"),
-        ("automatisierte Tests", "615"),
+        ("Asset-Typen", "16"),
+        ("mitgelieferte Vorlagen", "9"),
+        ("automatisierte Tests", "640"),
         ("Testabdeckung Backend", "92 %"),
     ])
     h2("Leitlinien")
@@ -328,9 +333,11 @@ def build() -> None:
     h1("3 Funktionsübersicht")
     table([
         ["Bereich", "Funktionen"],
-        ["Inventar", "Assets (15 Typen) mit „Läuft auf“ (Host) und „Verbunden mit“ (Netzanbindung), "
-                     "Schnittstellen, IP-Adressen, Netze/VLANs, Eigenschaften, Änderungshistorie, "
-                     "gesperrte Felder"],
+        ["Inventar", "Assets (16 Typen, u. a. USV) mit Funktion, Standort, „Läuft auf“ (Host) und „Verbunden mit“ (Netzanbindung), "
+                     "Schnittstellen, IP-Adressen, Netze/VLANs mit DNS-Suffix, DHCP-Bereich, "
+                     "IPv6-Präfix und Netzart, Eigenschaften, Änderungshistorie, gesperrte Felder"],
+        ["Standorte", "z. B. Wohnhaus und Ferienhaus; Zuordnung von Assets, Netzen und Einträgen, "
+                      "Filter in Listen, Kapitel im Bericht"],
         ["Discovery Proxmox VE", "Knoten, VMs, LXC, Ressourcen, Netzwerk, Gateway/DNS, Zuordnung der Gäste"],
         ["Discovery PBS", "Datastores, Sicherungsstand je Gast (Anzahl, letzte Sicherung, Verify)"],
         ["Discovery OPNsense", "Schnittstellen, VLANs, Netze (automatisch), DHCP-Leases, ARP"],
@@ -342,15 +349,26 @@ def build() -> None:
         ["Topologie", "Interaktive Karte aus Host/Gast, „Verbunden mit“, LLDP, MAC-Tabelle, Netzen, "
                       "manuellen Kanten; verschachtelte Gäste als Baum; Filter nach Typ und VLAN, "
                       "Seitenleiste mit Kurzinfo, Export als PNG"],
-        ["Dokumentation", "Markdown je Asset, Dienstverzeichnis, Zugänge mit verschlüsseltem Passwort "
-                          "(Kopieren in die Zwischenablage nur mit Recht je Benutzer), Zugang auf "
-                          "weitere Assets kopieren"],
+        ["Dokumentation", "Markdown je Asset, Dienstverzeichnis, Zugänge mit Kategorie, "
+                          "verschlüsseltem Passwort und weiteren Geheimnissen (Kopieren in die "
+                          "Zwischenablage nur mit Recht je Benutzer), Zugang auf weitere Assets kopieren"],
+        ["Vorlagen und Einträge", "Frei definierbare Dokumentationsarten (wie Flexible Assets): "
+                                  "Text, Markdown, Zahl, Datum, Auswahl, URL, Ja/Nein, Verweise und "
+                                  "verschlüsselte Geheimnisfelder; mitgeliefert: Wichtige Hinweise, "
+                                  "Internetzugang, WLAN (mit QR-Code), E-Mail und Provider, Lizenz, "
+                                  "USV, Sicherungskonzept, Software-Anleitung, Konto"],
+        ["Wichtig und Ablaufdaten", "Angeheftete Einträge oben in der Übersicht; Warnung 30 Tage "
+                                    "vor Ablauf (Vertrag, Lizenz, Batterie, Restore-Test)"],
+        ["Notfallexport", "Gesamtdokumentation mit allen Geheimnissen als PDF und JSON in einem "
+                          "AES-256-verschlüsselten 7z-Archiv"],
         ["Übersicht", "Kennzahlen, Hinweise, Kreisdiagramme „Assets nach Typ“, „Betriebssysteme“ "
                       "und „Erreichbarkeit“, erste Schritte nach der Installation"],
-        ["Suche", "Globale Suche im Kopf (Taste /) über Assets, Netze, Dienste und Zugänge"],
+        ["Suche", "Globale Suche im Kopf (Taste /) über Assets, Netze, Dienste, Zugänge, "
+                  "Einträge und Standorte (ohne Geheimnisse)"],
         ["Statusampel", "erreichbar, länger nicht gesehen (> 24 h), fehlt, unbekannt – in Liste, "
                         "Asset und Topologie"],
-        ["Hinweise", "PBS auf dem gesicherten Host, Sicherungen, Dienste, Sicherheitsupdates"],
+        ["Hinweise", "PBS auf dem gesicherten Host, Sicherungen, Dienste, Sicherheitsupdates, "
+                     "fällige Ablaufdaten"],
         ["Berichte", "PDF-Gesamtbericht als Kurzfassung oder vollständig (auch wöchentlich), "
                      "Bericht je Asset, Vorschau im Browser, Mehrfachlöschen, Aufbewahrung"],
         ["Verwaltung", "Benutzer (Admin, Read-only), TOTP, Sitzungen, Audit-Log, Jobs"],
@@ -414,11 +432,13 @@ backend/nexora/
   api/          FastAPI-App, Routen (routes/), Schemas, Abhängigkeiten, Cookies
   core/         Konfiguration, Fehler (RFC 9457), Logging, Middleware, Uhr
   db/           Modelle (models/), Sitzung, Migrationen-Steuerung
-  migrations/   Alembic-Revisionen 0001 … 0013
+  migrations/   Alembic-Revisionen 0001 … 0014
   discovery/    HTTPS-Client, Proxmox VE, PBS, OPNsense, Home Assistant, Abgleich
   ssh/ snmp/    Collector für SSH und SNMP (inkl. nexora-helper, Setup-Skript)
   scan/         Netzwerkscan
   reports/      Datensammlung und PDF-Erzeugung
+  knowledge/    Felddefinitionen und mitgelieferte Vorlagen
+  emergency/    Notfallexport und 7z-Schreiber (AES-256)
   jobs/         Job-Engine, Worker, Zeitpläne, Job-Handler
   services/     Fachlogik (Assets, Netze, Discovery, Doku, Topologie, Berichte …)
   security/     Passwörter (Argon2id), TOTP, SecretBox
@@ -448,7 +468,7 @@ docs/           Sicherheitsprüfungen, diese Dokumentation (build_docs.py)
     # 8 ---------------------------------------------------------------
     h1("8 Datenbankmodell und Datenstrukturen")
     p("PostgreSQL-Schema in `public`, verwaltet durch Alembic (aktuelle Revision "
-      "`0013_update_check`). Die folgende Übersicht ist aus den SQLAlchemy-Modellen erzeugt.")
+      "`0014_knowledge`). Die folgende Übersicht ist aus den SQLAlchemy-Modellen erzeugt.")
     rows = [["Tabelle", "Spalten (Auswahl: Schlüssel und Pflichtfelder fett)"]]
     for name, tbl in sorted(Base.metadata.tables.items()):
         cols = []
@@ -476,6 +496,11 @@ docs/           Sicherheitsprüfungen, diese Dokumentation (build_docs.py)
         "secret: verschlüsselte Geheimnisse; Quellen, SSH-Identität, SNMP-Profile und der "
         "GitHub-Token für Updates verweisen darauf.",
         "app_setting: u. a. Ergebnis der letzten Update-Prüfung (update.latest).",
+        "site: Standorte; asset.site_id, network.site_id und doc_record.site_id verweisen darauf.",
+        "doc_template: Vorlagen mit Felddefinitionen (JSONB); doc_record: Einträge mit Feldwerten "
+        "ohne Geheimnisse (JSONB, Verweise als IDs) und „Wichtig“-Kennzeichen; "
+        "doc_record_secret: je Geheimnisfeld ein Verweis auf secret.",
+        "access_secret: weitere Geheimnisse eines Zugangs (Bezeichnung + Verweis auf secret).",
         "job, job_log, job_schedule: Job-Engine; audit_event: append-only (Trigger verhindert Änderungen).",
     ])
 
@@ -521,10 +546,10 @@ docs/           Sicherheitsprüfungen, diese Dokumentation (build_docs.py)
 
     # 10 --------------------------------------------------------------
     h1("10 Installationsanleitung")
-    p("Release-Archiv `nexora-1.1.0.zip` auf den Debian-13-LXC kopieren und installieren:")
+    p("Release-Archiv `nexora-1.2.0.zip` auf den Debian-13-LXC kopieren und installieren:")
     code("""
 apt install unzip
-unzip nexora-1.1.0.zip && cd nexora-1.1.0
+unzip nexora-1.2.0.zip && cd nexora-1.2.0
 sha256sum -c SHA256SUMS
 sudo ./install.sh
 """)
@@ -601,15 +626,27 @@ sudo ./update.sh
                               "hier“, „Hier angebunden“), "
                               "Dokumentation, Dienste & Zugänge, Systemdaten (System, Links, SNMP, SSH, "
                               "alle Eigenschaften auf Wunsch), Historie; Knopf „PDF-Bericht“"],
-        ["Inventar › Netze", "Netze/VLANs mit Adressbelegung"],
+        ["Inventar › Netze", "Netze/VLANs mit Adressbelegung, Standort, Netzart, DNS-Server 1 und 2, "
+                             "DNS-Suffix, DHCP-Bereich (Kurzform 192.168.20.10-199) und IPv6-Präfix; "
+                             "Filter nach Standort"],
+        ["Inventar › Standorte", "Standorte anlegen; Links zu den Assets, Netzen und Einträgen des "
+                                 "Standorts"],
         ["Inventar › Topologie", "Karte im Stil eines Netzwerk-Controllers: Firewall/Router oben, "
                                  "Switches darunter, Geräte unter ihrem Switch, Gäste untereinander "
                                  "unter Host bzw. Anbindung (verschachtelt als Baum, Gäste mit eigenen "
                                  "Gästen zuletzt); Ports und Bridge/VLAN unter dem Gerätenamen; Rahmen "
                                  "gelb/rot für länger nicht gesehen/fehlt; Klick zeigt eine Seitenleiste; "
                                  "Filter; PNG-Export; Listenansicht; manuelle Verbindungen"],
-        ["Inventar › Dienste / Zugänge", "Gesamtlisten über alle Assets; Passwort kopieren; Zugang "
-                                         "auf weitere Assets kopieren"],
+        ["Inventar › Dienste / Zugänge", "Gesamtlisten über alle Assets; Zugänge mit Kategorie "
+                                         "(Filter), Passwort und weitere Geheimnisse („Geheimnis +“) "
+                                         "kopieren; Zugang auf weitere Assets kopieren"],
+        ["Dokumentation › Einträge", "Alle Einträge nach Vorlage (Leiste oben), Suche in Titel und "
+                                     "Feldern, Filter nach Standort; „Neuer Eintrag“ wählt die Art "
+                                     "und zeigt deren Felder. Im Eintrag: Geheimnisse kopieren, als "
+                                     "wichtig anheften, bei WLAN QR-Code zum Verbinden"],
+        ["Dokumentation › Vorlagen", "nur Admins: Felder der Vorlagen anpassen (Reihenfolge, "
+                                     "Pflichtfeld, Auswahlwerte, Ablaufwarnung, Hilfetext) und eigene "
+                                     "Vorlagen anlegen"],
         ["Discovery › Quellen", "Reiter API-Quellen (Proxmox, PBS, OPNsense, Home Assistant), SNMP "
                                 "und Netzwerkscan; „Alle Quellen jetzt abfragen“; neue Quelle per "
                                 "Assistent in vier Schritten (Adresse, Zertifikat, Token, Prüfen)"],
@@ -622,7 +659,8 @@ sudo ./update.sh
                                 "(prüfen, Versionshinweise, installieren, Fortschritt und Protokoll, "
                                 "GitHub-Token), Job-Engine mit Zeitplänen, Wartung"],
         ["Verwaltung › Berichte", "Kurzfassung oder vollständig erstellen (die Seite zeigt den "
-                                  "Fortschritt), ansehen, herunterladen, einzeln oder mehrere löschen"],
+                                  "Fortschritt), ansehen, herunterladen, einzeln oder mehrere löschen; "
+                                  "Notfallexport (verschlüsseltes Archiv mit allen Geheimnissen)"],
         ["Verwaltung › Jobs", "Protokoll laufender und abgeschlossener Jobs; gestartet werden sie "
                               "dort, wo sie gebraucht werden"],
         ["Verwaltung › Benutzer / Audit-Log", "nur Admins; Recht „Passwörter abrufen“ je Benutzer"],
@@ -637,6 +675,15 @@ sudo ./update.sh
         "und Zugänge (optional mit verschlüsseltem Passwort) eintragen; gleiche Zugänge über "
         "„Kopieren …“ auf weitere Assets übertragen.",
         "**Gerät finden**: `/` drücken, Name, IP oder Dienst tippen, Eingabe.",
+        "**Word-Dokumentation ablösen**: Standorte anlegen → Netze um DNS-Suffix und DHCP-Bereich "
+        "ergänzen → Funktion je Asset eintragen → unter Dokumentation Internetzugang, WLAN, "
+        "E-Mail/Provider, Lizenzen, USV, Sicherungskonzept, Software-Anleitungen und Konten "
+        "erfassen → Hinweise für den Ernstfall als „Wichtig“ anheften → Notfallexport erstellen "
+        "und offline aufbewahren.",
+        "**Notfallexport**: Verwaltung › Berichte › „Notfallexport erstellen …“, Anmeldepasswort "
+        "und eine eigene Passphrase eingeben, Archiv speichern (USB-Stick, Safe). Öffnen mit "
+        "7-Zip (Windows), Keka (macOS) oder `7z x` (Linux). Nach Änderungen an Zugangsdaten neu "
+        "erzeugen.",
         "**Abnahme/Übergabe**: Verwaltung › Berichte › Kurzfassung oder vollständig erstellen, "
         "ansehen und herunterladen.",
     ])
@@ -645,13 +692,15 @@ sudo ./update.sh
     h1("13 Benutzer- und Rechteverwaltung")
     table([
         ["Rolle", "Rechte"],
-        ["Admin", "alles: Assets und Netze ändern, Quellen, SSH, SNMP, Scans, Berichte erstellen/"
-                  "löschen, Dokumentation, Benutzer, Audit-Log"],
+        ["Admin", "alles: Assets, Netze und Standorte ändern, Quellen, SSH, SNMP, Scans, Berichte "
+                  "erstellen/löschen, Dokumentation, Vorlagen, Benutzer, Audit-Log"],
         ["Read-only", "alles lesen inkl. Dokumentation, Zugänge (ohne Passwort) und Berichte "
                       "(Download); keine Änderungen, keine Scans, kein Audit-Log, keine Benutzerverwaltung"],
-        ["Recht „Passwörter abrufen“", "je Benutzer zuschaltbar (unabhängig von der Rolle): hinterlegte "
-                                       "Passwörter der Zugänge in die Zwischenablage kopieren; jeder "
-                                       "Abruf steht im Audit-Log. Standard: aus"],
+        ["Recht „Passwörter abrufen“", "je Benutzer zuschaltbar (unabhängig von der Rolle): Passwörter "
+                                       "und weitere Geheimnisse der Zugänge sowie Geheimnisfelder der "
+                                       "Einträge in die Zwischenablage kopieren, WLAN-QR-Code anzeigen; "
+                                       "zusammen mit der Rolle Admin auch den Notfallexport erstellen. "
+                                       "Jeder Abruf steht im Audit-Log. Standard: aus"],
     ], [42, 128])
     bullets([
         "Lokale Benutzer mit Argon2id-Passwörtern; Startpasswort muss bei der ersten Anmeldung "
@@ -678,7 +727,16 @@ sudo ./update.sh
         "Kopieren eines Zugangs auf weitere Assets (nur Admin) wird das Passwort serverseitig je "
         "Kopie neu verschlüsselt; der Wert verlässt den Server nicht.",
         "Globale Suche nur angemeldet, Muster werden maskiert, je Gruppe höchstens acht Treffer, "
-        "nie Passwörter.",
+        "nie Passwörter oder Geheimnisfelder.",
+        "Vorlagen und Einträge: Geheimnisfelder liegen nie in den Feldwerten, sondern einzeln "
+        "verschlüsselt im Secret-Speicher; Felddefinitionen und Werte werden je Typ streng geprüft "
+        "(Länge, Format, Auswahl, URL-Schema, Verweise müssen existieren); Text- und Markdown-"
+        "Felder lehnen offensichtliche Klartextpasswörter ab.",
+        "Notfallexport: nur Admins mit dem Recht „Passwörter abrufen“ und erneuter Eingabe des "
+        "Anmeldepassworts; Passphrase nach Passwortrichtlinie und ungleich dem Anmeldepasswort; "
+        "7z mit AES-256 (Schlüssel per SHA-256 über 2^19 Runden, auch Dateinamen verschlüsselt); "
+        "der Klartext entsteht nur im Arbeitsspeicher; Erfolg und Ablehnung im Audit-Log.",
+        "WLAN-QR-Code nur mit dem Recht „Passwörter abrufen“, per POST, `no-store`, im Audit-Log.",
         "Berichtsvorschau: nur für diese Antwort `object-src 'self'` (PDF-Betrachter des Browsers), "
         "weiterhin `frame-ancestors 'none'` und nosniff.",
         "Quellen: Fingerabdruck wird vor dem Senden des Tokens geprüft; Adressprüfung gegen "
@@ -696,7 +754,7 @@ sudo ./update.sh
         "leere Capabilities, Syscall-Filter, eingeschränkte Adressfamilien), Audit-Log append-only.",
     ])
     p("Durchgeführte Prüfungen je Version: `docs/sicherheitspruefung-0.2.0.md` bis "
-      "`-1.1.0.md` (ASVS-orientiert, mit Schweregrad, Maßnahme und Test). "
+      "`-1.2.0.md` (ASVS-orientiert, mit Schweregrad, Maßnahme und Test). "
       "Abhängigkeiten am 18.12.2026: pip-audit ohne bekannte Schwachstellen, npm audit 0.")
     h2("Restrisiken (akzeptiert bzw. vom Betreiber zu beachten)")
     bullets([
@@ -710,6 +768,8 @@ sudo ./update.sh
         "Updates vertrauen GitHub und dem Konto, das Releases veröffentlicht (TLS + Prüfsummen "
         "aus demselben Release, keine eigene Signatur). Für das GitHub-Konto Zwei-Faktor-Anmeldung "
         "nutzen und den Token auf dieses eine Repository mit „Contents: Read-only“ beschränken.",
+        "Das Notfallarchiv ist so stark wie seine Passphrase; ein langer Satz aus mehreren Wörtern "
+        "ist empfohlen. Entpackte Dateien liegen beim Benutzer im Klartext.",
         "Ein externer Penetrationstest wurde nicht durchgeführt.",
     ])
 
@@ -730,6 +790,9 @@ sudo ./update.sh
         ["Update (GitHub)", "in den Backend-Tests: GitHub-Client, Prüf-Job, API, Root-Updater mit "
                             "falscher Prüfsumme, manipuliertem Paket, Pfad-Tricks, Verknüpfung als "
                             "Auftrag, Downgrade; zusätzlich mit dem echten 1.1.0-Paket", "bestanden"],
+        ["Notfallexport", "7z-Schreiber gegen py7zr und echtes 7-Zip (p7zip): Inhalt, Dateinamen "
+                          "verschlüsselt, falsche Passphrase; API: Rechte, Anmeldepasswort, "
+                          "Passphrasen-Regeln, Inhalt des Archivs, Audit ohne Klartext", "bestanden"],
         ["Statische Prüfung", "ruff (inkl. Security-Regeln), mypy strict, ESLint, tsc, shellcheck", "ohne Befund"],
         ["Abhängigkeiten", "pip-audit, npm audit", "keine bekannten Schwachstellen"],
     ], [38, 92, 40])
@@ -751,7 +814,10 @@ sudo ./update.sh
         "Anbindung der realen Proxmox-, PBS-, OPNsense-, Home-Assistant- und SNMP-Geräte des Betreibers.",
         "Die Topologie-Karte (Seitenleiste, PNG-Export), die PDF-Vorschau, Desktop- und Handyansicht "
         "(390 px) sowie das dunkle Design wurden in Chrome mit Beispieldaten von Hand geprüft, "
-        "nicht automatisiert (jsdom hat kein Canvas).",
+        "nicht automatisiert (jsdom hat kein Canvas). Für 1.2 zusätzlich in Chrome: Standorte, "
+        "Netzfelder, Einträge aller Art, Vorlagen-Editor, WLAN-QR-Code, Übersicht mit „Wichtig“ "
+        "und Ablaufwarnungen sowie der Notfallexport bis zum Entpacken mit 7-Zip.",
+        "Öffnen des Notfallarchivs mit 7-Zip unter Windows und Keka unter macOS.",
     ])
 
     # 16 --------------------------------------------------------------
@@ -803,6 +869,12 @@ sudo ./update.sh
         "Updates nur aus GitHub-Releases mit angehängtem Paket; keine Vorabversionen, kein "
         "Downgrade über die Oberfläche (dafür manuelles Rollback, Kapitel 16).",
         "Patch-Management (Updates einspielen, Neustarts) folgt in Version 2.x.",
+        "Vorlagen: Der Typ eines Felds lässt sich nicht ändern, solange es Einträge gibt; "
+        "entfernte Auswahlwerte bleiben in bestehenden Einträgen sichtbar, bis sie bearbeitet "
+        "werden. Kein Import aus Word oder anderen Werkzeugen.",
+        "Portweiterleitungen und Sicherungsjobs werden nicht aus OPNsense bzw. PBS gelesen, "
+        "sondern im Eintrag „Internetzugang“ bzw. „Sicherungskonzept“ von Hand gepflegt.",
+        "Ablaufwarnungen erscheinen in der Übersicht; eine Benachrichtigung per E-Mail folgt nicht.",
     ])
 
     # Changelog ------------------------------------------------------

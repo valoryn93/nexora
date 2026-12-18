@@ -11,10 +11,11 @@ import {
   type AssetStatus,
   type AssetType,
 } from "../api/inventory";
+import { useSites } from "../api/knowledge";
 import { Alert, Button, Card, Field, Select, TextArea } from "../components/ui";
 
 // Geräte, auf denen nichts laufen kann – nur als „Verbunden mit“ wählbar (wie im Backend)
-const NOT_A_HOST = new Set<AssetType>(["router", "firewall", "switch", "access_point", "printer", "iot", "client"]);
+const NOT_A_HOST = new Set<AssetType>(["router", "firewall", "switch", "access_point", "printer", "iot", "client", "ups"]);
 
 type FormState = {
   name: string;
@@ -23,6 +24,8 @@ type FormState = {
   parent_id: string;
   connected_to_id: string;
   hostname: string;
+  role: string;
+  site_id: string;
   location: string;
   manufacturer: string;
   model: string;
@@ -32,14 +35,15 @@ type FormState = {
 };
 
 const EMPTY: FormState = {
-  name: "", asset_type: "lxc", status: "active", parent_id: "", connected_to_id: "", hostname: "", location: "",
+  name: "", asset_type: "lxc", status: "active", parent_id: "", connected_to_id: "", hostname: "", role: "", site_id: "", location: "",
   manufacturer: "", model: "", serial_number: "", tags: "", description: "",
 };
 
 function fromAsset(a: Asset): FormState {
   return {
     name: a.name, asset_type: a.asset_type, status: a.status, parent_id: a.parent_id ?? "",
-    connected_to_id: a.connected_to_id ?? "", hostname: a.hostname ?? "", location: a.location ?? "", manufacturer: a.manufacturer ?? "",
+    connected_to_id: a.connected_to_id ?? "", hostname: a.hostname ?? "", role: a.role ?? "",
+    site_id: a.site_id ?? "", location: a.location ?? "", manufacturer: a.manufacturer ?? "",
     model: a.model ?? "", serial_number: a.serial_number ?? "", tags: a.tags.join(", "),
     description: a.description ?? "",
   };
@@ -54,6 +58,8 @@ function toPayload(f: FormState) {
     parent_id: f.parent_id || null,
     connected_to_id: f.connected_to_id || null,
     hostname: text(f.hostname),
+    role: text(f.role),
+    site_id: f.site_id || null,
     location: text(f.location),
     manufacturer: text(f.manufacturer),
     model: text(f.model),
@@ -75,6 +81,7 @@ function AssetForm({ initial, existing }: { initial: FormState; existing: Asset 
     queryFn: () => api.get<AssetPage>("/assets", { query: { limit: 500 } }),
   });
 
+  const sites = useSites();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
@@ -115,6 +122,7 @@ function AssetForm({ initial, existing }: { initial: FormState; existing: Asset 
           ))}
         </Select>
         <Field label="Hostname" autoCapitalize="none" value={form.hostname} onChange={(e) => set("hostname", e.target.value)} hint="z. B. dns01.home.lan" />
+        <Field label="Funktion" maxLength={200} value={form.role} onChange={(e) => set("role", e.target.value)} hint="Wofür das Gerät da ist, z. B. PiHole Gastnetz" />
         <Select
           label="Läuft auf"
           hint="Host, auf dem das System läuft – z. B. der Proxmox-Knoten"
@@ -145,7 +153,11 @@ function AssetForm({ initial, existing }: { initial: FormState; existing: Asset 
               </option>
             ))}
         </Select>
-        <Field label="Standort" value={form.location} onChange={(e) => set("location", e.target.value)} />
+        <Select label="Standort" value={form.site_id} onChange={(e) => set("site_id", e.target.value)} hint="Standorte legst Du unter Inventar › Standorte an">
+          <option value="">– keiner –</option>
+          {sites.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </Select>
+        <Field label="Ort" value={form.location} onChange={(e) => set("location", e.target.value)} hint="Innerhalb des Standorts, z. B. Keller, Rack" />
         <Field label="Hersteller" value={form.manufacturer} onChange={(e) => set("manufacturer", e.target.value)} />
         <Field label="Modell" value={form.model} onChange={(e) => set("model", e.target.value)} />
         <Field label="Seriennummer" value={form.serial_number} onChange={(e) => set("serial_number", e.target.value)} />

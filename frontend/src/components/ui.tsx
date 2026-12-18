@@ -41,7 +41,7 @@ export function Field({
   label,
   hint,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
+}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string | undefined }) {
   const id = useId();
   const hintId = `${id}-hint`;
   return (
@@ -130,7 +130,7 @@ export function Select({
   hint,
   children,
   ...props
-}: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: string }) {
+}: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: string | undefined }) {
   const id = useId();
   const hintId = `${id}-hint`;
   return (

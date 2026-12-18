@@ -42,6 +42,7 @@ const TYPE_COLOR: Record<string, string> = {
   home_assistant: "#0891b2",
   printer: "#64748b",
   client: "#64748b",
+  ups: "#ca8a04",
   network: "#94a3b8",
 };
 

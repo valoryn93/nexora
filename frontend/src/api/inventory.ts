@@ -3,7 +3,7 @@ import type { Health } from "../components/StatusDot";
 
 export type AssetType =
   | "pve_node" | "lxc" | "vm" | "pbs" | "server" | "nas" | "router" | "firewall" | "switch"
-  | "access_point" | "home_assistant" | "client" | "printer" | "iot" | "other";
+  | "access_point" | "home_assistant" | "client" | "printer" | "iot" | "ups" | "other";
 export type AssetStatus = "active" | "inactive" | "missing" | "retired";
 export type Source = "manual" | "discovery";
 
@@ -22,6 +22,7 @@ export const ASSET_TYPE_LABEL: Record<AssetType, string> = {
   client: "Client",
   printer: "Drucker",
   iot: "IoT-Gerät",
+  ups: "USV",
   other: "Sonstiges",
 };
 
@@ -40,7 +41,13 @@ export const FIELD_LABEL: Record<string, string> = {
   connected_to_id: "Verbunden mit",
   hostname: "Hostname",
   description: "Beschreibung",
-  location: "Standort",
+  role: "Funktion",
+  site_id: "Standort",
+  location: "Ort",
+  kind: "Netzart",
+  dns_suffix: "DNS-Suffix",
+  dhcp_range: "DHCP-Bereich",
+  ipv6_prefix: "IPv6-Präfix",
   manufacturer: "Hersteller",
   model: "Modell",
   serial_number: "Seriennummer",
@@ -66,6 +73,8 @@ export type Asset = {
   connected_to_id: string | null;
   hostname: string | null;
   description: string | null;
+  role: string | null;
+  site_id: string | null;
   location: string | null;
   manufacturer: string | null;
   model: string | null;
@@ -86,6 +95,7 @@ export type AssetListItem = Asset & {
   os?: string | null;
   parent_name?: string | null;
   connected_to_name?: string | null;
+  site_name?: string | null;
   health?: Health;
 };
 export type AssetPage = { items: AssetListItem[]; next_cursor: string | null };
@@ -156,6 +166,30 @@ export type ChangeEvent = {
   username: string | null;
 };
 
+export type NetworkKind = "management" | "server" | "clients" | "iot" | "dmz" | "guest" | "vpn" | "wan" | "other";
+
+export const NETWORK_KIND_LABEL: Record<NetworkKind, string> = {
+  management: "Management",
+  server: "Server",
+  clients: "Clients",
+  iot: "IoT",
+  dmz: "DMZ",
+  guest: "Gast",
+  vpn: "VPN",
+  wan: "WAN",
+  other: "Sonstiges",
+};
+
+export type Site = {
+  id: string;
+  name: string;
+  address: string | null;
+  description: string | null;
+  asset_count: number;
+  network_count: number;
+  version: number;
+};
+
 export type Network = {
   id: string;
   name: string;
@@ -165,6 +199,11 @@ export type Network = {
   dns_servers: string[];
   purpose: string | null;
   description: string | null;
+  site_id: string | null;
+  kind: NetworkKind | null;
+  dns_suffix: string | null;
+  dhcp_range: string | null;
+  ipv6_prefix: string | null;
   address_count: number;
   capacity: number;
   version: number;

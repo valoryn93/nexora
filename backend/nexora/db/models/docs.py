@@ -76,12 +76,21 @@ class Service(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
 
 
+ACCESS_CATEGORIES = ("admin", "service", "device", "web", "provider", "other")
+
+
 class AccessRef(Base):
     """Zugang zu einem Asset: Benutzer, Adresse, Ablageort und optional ein verschlüsseltes
     Passwort, das nur Benutzer mit dem Recht „Passwörter abrufen“ kopieren können."""
 
     __tablename__ = "access_ref"
-    __table_args__ = (Index("ix_access_ref_asset_id", "asset_id"),)
+    __table_args__ = (
+        Index("ix_access_ref_asset_id", "asset_id"),
+        CheckConstraint(
+            "category IN (" + ", ".join(f"'{c}'" for c in ACCESS_CATEGORIES) + ")",
+            name="category_values",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
@@ -90,6 +99,8 @@ class AccessRef(Base):
         UUID(as_uuid=True), ForeignKey("asset.id", ondelete="CASCADE")
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
+    # Administrator, Dienstkonto, Gerät, Webportal, Anbieter, Sonstiges
+    category: Mapped[str] = mapped_column(String(20), nullable=False, server_default="other")
     username: Mapped[str | None] = mapped_column(String(200))
     url: Mapped[str | None] = mapped_column(String(500))
     storage_location: Mapped[str | None] = mapped_column(String(200))
@@ -101,3 +112,26 @@ class AccessRef(Base):
     created_at: Mapped[datetime] = _now()
     updated_at: Mapped[datetime] = _now(update=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+
+
+class AccessSecret(Base):
+    """Weiteres Geheimnis eines Zugangs (PIN, Wiederherstellungsschlüssel …), verschlüsselt
+    wie das Passwort und mit denselben Regeln für den Abruf."""
+
+    __tablename__ = "access_secret"
+    __table_args__ = (
+        UniqueConstraint("access_id", "label", name="uq_access_secret_label"),
+        Index("ix_access_secret_access_id", "access_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    access_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("access_ref.id", ondelete="CASCADE"), nullable=False
+    )
+    label: Mapped[str] = mapped_column(String(50), nullable=False)
+    secret_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("secret.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = _now()

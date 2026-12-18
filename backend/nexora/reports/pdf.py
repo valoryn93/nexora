@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -34,7 +34,7 @@ from reportlab.platypus import (
 from reportlab.platypus.tableofcontents import TableOfContents
 
 from nexora import __version__
-from nexora.reports.data import AssetSection, ReportData
+from nexora.reports.data import AssetSection, RecordSection, ReportData
 
 FONT_DIRS = (Path("/usr/share/fonts/truetype/dejavu"),)
 ACCENT = colors.HexColor("#0369a1")
@@ -354,7 +354,7 @@ def _warnings(items: list[tuple[str, str]], width: float) -> Table:
     return _table(rows, [width * 0.14, width * 0.86], extra=extra)
 
 
-def _asset(section: AssetSection, width: float) -> list[Any]:
+def _asset(section: AssetSection, width: float, emergency: bool = False) -> list[Any]:
     """Steckbrief eines Assets: Kopfbalken, Eigenschaften, Schnittstellen, Dienste, Doku."""
     header = Table(
         [
@@ -388,6 +388,8 @@ def _asset(section: AssetSection, width: float) -> list[Any]:
         rows.append(("Gateway", str(net["gateway"])))
     if net.get("dns_servers"):
         rows.append(("DNS", ", ".join(map(str, net["dns_servers"]))))
+    if section.role:
+        rows.append(("Funktion", section.role))
     if section.os:
         rows.append(("Betriebssystem", section.os))
     if section.hostname:
@@ -401,8 +403,11 @@ def _asset(section: AssetSection, width: float) -> list[Any]:
             shown = ", ".join(names[:40])
             more = len(names) - 40
             rows.append((label, f"{shown} … und {more} weitere" if more > 0 else shown))
-    if section.location:
-        rows.append(("Standort", section.location))
+    if section.site:
+        place = f"{section.site}, {section.location}" if section.location else section.site
+        rows.append(("Standort", place))
+    elif section.location:
+        rows.append(("Ort", section.location))
     if section.manufacturer_model:
         rows.append(("Hersteller / Modell", section.manufacturer_model))
     if section.tags:
@@ -433,7 +438,11 @@ def _asset(section: AssetSection, width: float) -> list[Any]:
             )
         )
     if section.access:
-        head.append(Paragraph("Zugänge (Passwörter sind nie im Bericht)", S["h3"]))
+        head.append(
+            Paragraph(
+                "Zugänge" if emergency else "Zugänge (Passwörter sind nie im Bericht)", S["h3"]
+            )
+        )
         head.append(
             _table([["Zugang", "Details"], *map(list, section.access)], [width * 0.3, width * 0.7])
         )
@@ -441,6 +450,22 @@ def _asset(section: AssetSection, width: float) -> list[Any]:
         head.append(Paragraph("Dokumentation", S["h3"]))
         head.extend(markdown(section.doc))
     return head
+
+
+def _record(record: RecordSection, width: float) -> list[Any]:
+    title = record.title + (f" · {record.site}" if record.site else "")
+    if record.pinned:
+        title = "Wichtig: " + title
+    flow: list[Any] = [Paragraph(text(title), S["h3"])]
+    if record.rows:
+        flow.append(_facts(record.rows, width))
+    for label, content in record.blocks:
+        flow.append(Paragraph(text(label), S["small"]))
+        flow.extend(markdown(content))
+    if not record.rows and not record.blocks:
+        flow.append(Paragraph("Keine Angaben erfasst.", S["body"]))
+    flow.append(Spacer(1, 3 * mm))
+    return flow
 
 
 def _inventory(data: ReportData, width: float) -> Table:
@@ -531,12 +556,16 @@ def _logo(canvas: Any, x: float, y: float, size: float) -> None:
 
 
 def render(
-    data: ReportData, target: Path, *, generated_at: datetime, compact: bool = False
+    data: ReportData,
+    target: Path | BinaryIO,
+    *,
+    generated_at: datetime,
+    compact: bool = False,
 ) -> None:
     """Gesamtbericht (vollständig oder Kurzfassung) oder Bericht eines einzelnen Assets."""
     margin = 18 * mm
     doc = _Document(
-        str(target),
+        str(target) if isinstance(target, Path) else target,
         pagesize=A4,
         leftMargin=margin,
         rightMargin=margin,
@@ -564,7 +593,11 @@ def render(
         canvas.drawString(margin + 18 * mm, page_h - 35 * mm, "Nexora")
         canvas.setFillColor(CYAN)
         canvas.setFont(BOLD, 9)
-        canvas.drawString(margin, page_h - band + 62 * mm, "BERICHT")
+        canvas.drawString(
+            margin,
+            page_h - band + 62 * mm,
+            "NOTFALLHANDBUCH – STRENG VERTRAULICH" if data.emergency else "BERICHT",
+        )
         main, _, sub = data.title.partition(" – ")
         size = 26.0
         while size > 14 and pdfmetrics.stringWidth(main, BOLD, size) > width:
@@ -593,13 +626,13 @@ def render(
         canvas.setLineWidth(0.4)
         canvas.line(margin, 13 * mm, page_w - margin, 13 * mm)
         canvas.setFont(FONT, 7.5)
-        canvas.drawString(
-            margin,
-            9 * mm,
-            f"Stand {stamp}{sep}vertraulich{sep}ohne Passwörter"
-            if UNICODE
-            else f"Stand {stamp} - vertraulich - ohne Passwoerter",
-        )
+        if data.emergency:
+            footer = f"Stand {stamp}{sep}STRENG VERTRAULICH{sep}enthält Passwörter"
+        else:
+            footer = f"Stand {stamp}{sep}vertraulich{sep}ohne Passwörter"
+        if not UNICODE:
+            footer = footer.replace(" · ", " - ").replace("ä", "ae").replace("ö", "oe")
+        canvas.drawString(margin, 9 * mm, footer)
         canvas.drawRightString(page_w - margin, 9 * mm, f"Seite {document.page}")
         canvas.restoreState()
 
@@ -633,7 +666,11 @@ def render(
     flow += [Spacer(1, 6 * mm), _cards(facts, width), Spacer(1, 8 * mm)]
     flow.append(
         Paragraph(
-            "Vertraulich: Dieser Bericht beschreibt Aufbau, Adressen und Zugänge des Netzes. "
+            "Streng vertraulich: Dieses Notfallhandbuch enthält alle Passwörter und "
+            "Geheimnisse im Klartext. Nur verschlüsselt aufbewahren, nicht unverschlüsselt "
+            "speichern oder versenden; ausgedruckt sicher verwahren."
+            if data.emergency
+            else "Vertraulich: Dieser Bericht beschreibt Aufbau, Adressen und Zugänge des Netzes. "
             "Passwörter sind nie enthalten – sie bleiben verschlüsselt in Nexora.",
             S["small"],
         )
@@ -683,6 +720,21 @@ def render(
     else:
         flow.append(Paragraph("Noch keine Assets erfasst.", S["body"]))
 
+    if data.sites:
+        flow += [
+            Heading("Standorte", 1),
+            _table(
+                [["Standort", "Adresse", "Umfang"], *map(list, data.sites)],
+                [width * 0.25, width * 0.45, width * 0.3],
+            ),
+        ]
+
+    pinned = [r for r in data.records if r.pinned]
+    if pinned:
+        flow.append(Heading("Wichtig", 0))
+        for record in pinned:
+            flow += _record(record, width)
+
     if data.networks or data.edges:
         flow.append(Heading("Netze und Verbindungen", 0))
     if data.networks:
@@ -693,6 +745,9 @@ def render(
                 [width * 0.35, width * 0.25, width * 0.1, width * 0.3],
             ),
         ]
+    if data.network_details and not compact:
+        for name, rows in data.network_details:
+            flow += [Paragraph(text(name), S["h3"]), _facts(rows, width), Spacer(1, 2 * mm)]
     if data.edges:
         flow += [
             Heading("Verbindungen", 1),
@@ -701,10 +756,24 @@ def render(
                 [width * 0.45, width * 0.15, width * 0.4],
             ),
         ]
+    others = [r for r in data.records if not r.pinned]
+    if others:
+        flow.append(Heading("Dokumentation", 0))
+        current_template = None
+        for record in others:
+            if record.template != current_template:
+                current_template = record.template
+                flow.append(Heading(current_template, 1))
+            flow += _record(record, width)
     if data.general_access:
         flow += [
             Heading("Allgemeine Zugänge", 0),
-            Paragraph("Passwörter sind nie im Bericht.", S["small"]),
+            Paragraph(
+                "Mit Passwörtern (Notfallhandbuch)."
+                if data.emergency
+                else "Passwörter sind nie im Bericht.",
+                S["small"],
+            ),
             Spacer(1, 2 * mm),
             _table(
                 [["Zugang", "Details"], *map(list, data.general_access)], [width * 0.3, width * 0.7]
@@ -717,6 +786,6 @@ def render(
             if section.type_label != current:
                 current = section.type_label
                 flow.append(Heading(current, 1))
-            flow += _asset(section, width)
+            flow += _asset(section, width, data.emergency)
             flow.append(Spacer(1, 7 * mm))
     doc.multiBuild(flow)

@@ -1,4 +1,9 @@
-"""Sammelt die Inhalte eines Berichts aus der Datenbank (ohne Geheimnisse)."""
+"""Sammelt die Inhalte eines Berichts aus der Datenbank.
+
+Normale Berichte enthalten nie Geheimnisse. Nur der Notfallexport übergibt einen
+Secret-Speicher; dann stehen Passwörter und Geheimnisfelder im Klartext im Ergebnis,
+das ausschließlich in ein verschlüsseltes Archiv geschrieben wird.
+"""
 
 from __future__ import annotations
 
@@ -11,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexora.db.models import (
     AccessRef,
+    AccessSecret,
     Asset,
     AssetDoc,
     AssetFact,
@@ -19,9 +25,34 @@ from nexora.db.models import (
     IpAddress,
     Network,
     Service,
+    Site,
 )
+from nexora.knowledge import fields as fdef
 from nexora.services import assets as asset_service
-from nexora.services import topology, warnings
+from nexora.services import docs as doc_service
+from nexora.services import knowledge, topology, warnings
+from nexora.services.secrets import SecretStore
+
+NETWORK_KIND_LABEL = {
+    "management": "Management",
+    "server": "Server",
+    "clients": "Clients",
+    "iot": "IoT",
+    "dmz": "DMZ",
+    "guest": "Gast",
+    "vpn": "VPN",
+    "wan": "WAN",
+    "other": "Sonstiges",
+}
+ACCESS_CATEGORY_LABEL = {
+    "admin": "Administrator",
+    "service": "Dienstkonto",
+    "device": "Gerät",
+    "web": "Webportal",
+    "provider": "Anbieter",
+    "other": "Sonstiges",
+}
+HIDDEN_NOTE = "hinterlegt (verschlüsselt, nicht im Bericht)"
 
 TYPE_LABEL = {
     "pve_node": "Proxmox-Host",
@@ -38,11 +69,18 @@ TYPE_LABEL = {
     "client": "Client",
     "printer": "Drucker",
     "iot": "IoT-Gerät",
+    "ups": "USV",
     "other": "Sonstiges",
 }
 TYPE_ORDER = list(TYPE_LABEL)
 STATUS_LABEL = {"active": "aktiv", "missing": "nicht gefunden", "retired": "außer Betrieb"}
-EDGE_LABEL = {"host": "Host/Gast", "lldp": "LLDP", "fdb": "MAC-Tabelle", "manual": "manuell"}
+EDGE_LABEL = {
+    "host": "Host/Gast",
+    "connected": "Netzanbindung",
+    "lldp": "LLDP",
+    "fdb": "MAC-Tabelle",
+    "manual": "manuell",
+}
 
 
 def _bytes(value: Any) -> str | None:
@@ -113,6 +151,18 @@ class AssetSection:
     os: str | None = "Unbekannt"
     connected_to: str | None = None
     connected: list[str] = field(default_factory=list)
+    role: str | None = None
+    site: str | None = None
+
+
+@dataclass
+class RecordSection:
+    template: str
+    title: str
+    site: str | None
+    pinned: bool
+    rows: list[tuple[str, str]]
+    blocks: list[tuple[str, str]]  # Markdown-Felder: Bezeichnung, Text
 
 
 @dataclass
@@ -125,17 +175,103 @@ class ReportData:
     counts: list[tuple[str, int]] = field(default_factory=list)
     general_access: list[tuple[str, str]] = field(default_factory=list)
     os_counts: list[tuple[str, int]] = field(default_factory=list)
+    sites: list[tuple[str, str, str]] = field(default_factory=list)  # Name, Adresse, Umfang
+    network_details: list[tuple[str, list[tuple[str, str]]]] = field(default_factory=list)
+    records: list[RecordSection] = field(default_factory=list)
+    # Notfallhandbuch: enthält Passwörter und Geheimnisse
+    emergency: bool = False
 
 
-def _access_line(ref: AccessRef) -> tuple[str, str]:
+Revealed = dict[uuid.UUID, list[tuple[str, str]]]
+
+
+def _access_line(ref: AccessRef, revealed: Revealed | None = None) -> tuple[str, str]:
+    category = ACCESS_CATEGORY_LABEL.get(ref.category, ref.category)
+    secrets = (revealed or {}).get(ref.id)
     parts = [
+        category if ref.category != "other" else None,
         f"Benutzer: {ref.username}" if ref.username else None,
         f"Adresse: {ref.url}" if ref.url else None,
         f"Ablage: {ref.storage_location}" if ref.storage_location else None,
-        "Passwort hinterlegt (verschlüsselt, nicht im Bericht)" if ref.password_secret_id else None,
-        ref.notes,
     ]
+    if secrets is not None:
+        parts += [f"{label}: {value}" for label, value in secrets]
+    elif ref.password_secret_id:
+        parts.append("Passwort hinterlegt (verschlüsselt, nicht im Bericht)")
+    parts.append(ref.notes)
     return ref.name, " · ".join(p for p in parts if p) or "–"
+
+
+async def reveal_access(db: AsyncSession, store: SecretStore) -> Revealed:
+    """Nur Notfallexport: alle Passwörter und weiteren Geheimnisse der Zugänge."""
+    result: Revealed = {}
+    refs = (await db.execute(select(AccessRef))).scalars().all()
+    for ref in refs:
+        if ref.password_secret_id:
+            password = await store.read(db, ref.password_secret_id, doc_service.PASSWORD_PURPOSE)
+            result.setdefault(ref.id, []).append(("Passwort", password))
+    extras = await db.execute(select(AccessSecret).order_by(AccessSecret.created_at))
+    for extra in extras.scalars():
+        value = await store.read(db, extra.secret_id, doc_service.EXTRA_PURPOSE)
+        result.setdefault(extra.access_id, []).append((extra.label, value))
+    return result
+
+
+def format_value(field: fdef.Field, value: Any, links: dict[str, dict[str, str]]) -> str:
+    if field.type == "bool":
+        return "ja" if value else "nein"
+    if field.type == "date":
+        try:
+            return f"{value[8:10]}.{value[5:7]}.{value[0:4]}"
+        except (TypeError, IndexError):
+            return str(value)
+    if field.type == "number":
+        return f"{value:g}".replace(".", ",") if isinstance(value, float) else str(value)
+    if field.type in fdef.REF_TYPES:
+        items = value if isinstance(value, list) else [value]
+        return ", ".join(links.get(str(i), {}).get("name", "(gelöscht)") for i in items)
+    return str(value)
+
+
+async def collect_records(
+    db: AsyncSession, store: SecretStore | None = None
+) -> list[RecordSection]:
+    templates = {t.id: t for t, _ in await knowledge.list_templates(db)}
+    order = {tid: i for i, tid in enumerate(templates)}
+    views = await knowledge.list_records(db, knowledge.RecordFilter())
+    views.sort(key=lambda v: (order.get(v.template.id, 999), v.record.title.lower()))
+    sections: list[RecordSection] = []
+    for v in views:
+        rows: list[tuple[str, str]] = []
+        blocks: list[tuple[str, str]] = []
+        for f in fdef.load(v.template.fields):
+            if f.type == "secret":
+                if f.key not in v.secret_keys:
+                    continue
+                if store is None:
+                    rows.append((f.label, HIDDEN_NOTE))
+                else:
+                    secret = await knowledge.read_secret(db, v.record, f.key, store)
+                    rows.append((f.label, secret or "–"))
+                continue
+            value = v.record.values.get(f.key)
+            if value is None:
+                continue
+            if f.type == "markdown":
+                blocks.append((f.label, str(value)))
+            else:
+                rows.append((f.label, format_value(f, value, v.links)))
+        sections.append(
+            RecordSection(
+                template=v.template.name,
+                title=v.record.title,
+                site=v.site.name if v.site else None,
+                pinned=v.record.pinned,
+                rows=rows,
+                blocks=blocks,
+            )
+        )
+    return sections
 
 
 async def _section(
@@ -144,6 +280,8 @@ async def _section(
     names: dict[uuid.UUID, str],
     children: list[str],
     connected: list[str] | None = None,
+    revealed: Revealed | None = None,
+    sites: dict[uuid.UUID, str] | None = None,
 ) -> AssetSection:
     interfaces = list(
         (
@@ -223,16 +361,24 @@ async def _section(
             )
             for s in services
         ],
-        access=[_access_line(r) for r in access],
+        access=[_access_line(r, revealed) for r in access],
         doc=doc.content if doc and doc.content.strip() else None,
         children=children,
         os=asset_service.os_label(asset.asset_type, {f.key: f.value for f in facts}),
         connected_to=names.get(asset.connected_to_id) if asset.connected_to_id else None,
         connected=connected or [],
+        role=asset.role,
+        site=(sites or {}).get(asset.site_id) if asset.site_id else None,
     )
 
 
-async def collect(db: AsyncSession, asset_id: uuid.UUID | None = None) -> ReportData:
+async def collect(
+    db: AsyncSession, asset_id: uuid.UUID | None = None, *, store: SecretStore | None = None
+) -> ReportData:
+    """Berichtsinhalt. Mit ``store`` (nur Notfallexport) einschließlich Geheimnissen."""
+    revealed = await reveal_access(db, store) if store is not None else None
+    site_rows = list((await db.execute(select(Site).order_by(Site.name))).scalars())
+    site_names = {s.id: s.name for s in site_rows}
     all_assets = list(
         (await db.execute(select(Asset).where(Asset.status != AssetStatus.RETIRED))).scalars()
     )
@@ -255,6 +401,7 @@ async def collect(db: AsyncSession, asset_id: uuid.UUID | None = None) -> Report
             names,
             sorted(children.get(asset.id, [])),
             sorted(connected.get(asset.id, [])),
+            sites=site_names,
         )
         own = [
             (w.severity, w.message) for w in await warnings.collect(db) if w.asset_id == asset.id
@@ -270,7 +417,13 @@ async def collect(db: AsyncSession, asset_id: uuid.UUID | None = None) -> Report
     )
     sections = [
         await _section(
-            db, a, names, sorted(children.get(a.id, [])), sorted(connected.get(a.id, []))
+            db,
+            a,
+            names,
+            sorted(children.get(a.id, [])),
+            sorted(connected.get(a.id, [])),
+            revealed,
+            site_names,
         )
         for a in ordered
     ]
@@ -282,6 +435,7 @@ async def collect(db: AsyncSession, asset_id: uuid.UUID | None = None) -> Report
     for a in all_assets:
         label = TYPE_LABEL.get(a.asset_type.value, a.asset_type.value)
         counts[label] = counts.get(label, 0) + 1
+    network_rows = list((await db.execute(select(Network).order_by(Network.cidr))).scalars())
     networks = [
         (
             n.name,
@@ -289,8 +443,27 @@ async def collect(db: AsyncSession, asset_id: uuid.UUID | None = None) -> Report
             str(n.vlan_id) if n.vlan_id else "–",
             str(n.gateway) if n.gateway else "–",
         )
-        for n in (await db.execute(select(Network).order_by(Network.cidr))).scalars()
+        for n in network_rows
     ]
+    network_details = []
+    for n in network_rows:
+        dns = [str(d) for d in n.dns_servers or []]
+        detail = [
+            ("Standort", site_names.get(n.site_id, "") if n.site_id else ""),
+            ("Art", NETWORK_KIND_LABEL.get(n.kind or "", "")),
+            ("IPv4-Netz", str(n.cidr)),
+            ("IPv6-Präfix", str(n.ipv6_prefix) if n.ipv6_prefix else ""),
+            ("VLAN", str(n.vlan_id) if n.vlan_id else ""),
+            ("Gateway", str(n.gateway) if n.gateway else ""),
+            ("DNS-Server 1", dns[0] if dns else ""),
+            ("DNS-Server 2", dns[1] if len(dns) > 1 else ""),
+            ("Weitere DNS-Server", ", ".join(dns[2:])),
+            ("DNS-Suffix", n.dns_suffix or ""),
+            ("DHCP-Bereich", n.dhcp_range or ""),
+            ("Zweck", n.purpose or ""),
+            ("Beschreibung", n.description or ""),
+        ]
+        network_details.append((n.name, [(k, v) for k, v in detail if v]))
     graph = await topology.graph(db)
     labels = {n["id"]: n["label"] for n in graph["nodes"]}
     edges = [
@@ -303,7 +476,7 @@ async def collect(db: AsyncSession, asset_id: uuid.UUID | None = None) -> Report
         if e["kind"] != "network"
     ]
     general = [
-        _access_line(r)
+        _access_line(r, revealed)
         for r in (
             await db.execute(
                 select(AccessRef).where(AccessRef.asset_id.is_(None)).order_by(AccessRef.name)
@@ -322,4 +495,16 @@ async def collect(db: AsyncSession, asset_id: uuid.UUID | None = None) -> Report
         counts=sorted(counts.items(), key=lambda x: -x[1]),
         general_access=general,
         os_counts=sorted(os_counts.items(), key=lambda x: (-x[1], x[0])),
+        sites=[
+            (
+                site.name,
+                site.address or "–",
+                f"{sum(1 for a in all_assets if a.site_id == site.id)} Assets, "
+                f"{sum(1 for n in network_rows if n.site_id == site.id)} Netze",
+            )
+            for site in site_rows
+        ],
+        network_details=network_details,
+        records=await collect_records(db, store),
+        emergency=store is not None,
     )

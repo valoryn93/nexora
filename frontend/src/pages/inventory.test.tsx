@@ -84,7 +84,7 @@ describe("Assets", () => {
     });
     const user = userEvent.setup();
     renderAt("/assets/a1/bearbeiten");
-    const location = await screen.findByLabelText("Standort");
+    const location = await screen.findByLabelText("Ort");
     await user.clear(location);
     await user.type(location, "Rack");
     await user.click(screen.getByRole("button", { name: "Speichern" }));
@@ -115,7 +115,7 @@ describe("Assets", () => {
     await waitFor(() => expect(calls.some((c) => c.path === "/interfaces/i1/addresses")).toBe(true));
 
     await user.click(screen.getByRole("tab", { name: "Historie" }));
-    expect(await screen.findByText("Standort: – → Keller")).toBeInTheDocument();
+    expect(await screen.findByText("Ort: – → Keller")).toBeInTheDocument();
   });
 
   it("speichert Eigenschaften als JSON oder Text", async () => {

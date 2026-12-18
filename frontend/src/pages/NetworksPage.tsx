@@ -1,14 +1,45 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
-import { ASSET_TYPE_LABEL, formatValue, type Network, type NetworkDetail } from "../api/inventory";
+import {
+  ASSET_TYPE_LABEL,
+  NETWORK_KIND_LABEL,
+  formatValue,
+  type Network,
+  type NetworkDetail,
+  type NetworkKind,
+} from "../api/inventory";
+import { useSites } from "../api/knowledge";
 import { useAuth } from "../auth/AuthContext";
-import { Alert, Badge, Button, Card, DetailRow, Field } from "../components/ui";
+import { Alert, Badge, Button, Card, DetailRow, Field, Select } from "../components/ui";
 import { confirmDialog } from "../components/confirm";
 
-type NetworkForm = { name: string; vlan_id: string; cidr: string; gateway: string; dns: string; purpose: string };
-const EMPTY: NetworkForm = { name: "", vlan_id: "", cidr: "", gateway: "", dns: "", purpose: "" };
+type NetworkForm = {
+  name: string;
+  vlan_id: string;
+  cidr: string;
+  gateway: string;
+  dns: string;
+  purpose: string;
+  site_id: string;
+  kind: "" | NetworkKind;
+  dns_suffix: string;
+  dhcp_range: string;
+  ipv6_prefix: string;
+};
+const EMPTY: NetworkForm = {
+  name: "", vlan_id: "", cidr: "", gateway: "", dns: "", purpose: "",
+  site_id: "", kind: "", dns_suffix: "", dhcp_range: "", ipv6_prefix: "",
+};
+
+function fromNetwork(n: Network): NetworkForm {
+  return {
+    name: n.name, vlan_id: n.vlan_id?.toString() ?? "", cidr: n.cidr, gateway: n.gateway ?? "",
+    dns: n.dns_servers.join(", "), purpose: n.purpose ?? "", site_id: n.site_id ?? "", kind: n.kind ?? "",
+    dns_suffix: n.dns_suffix ?? "", dhcp_range: n.dhcp_range ?? "", ipv6_prefix: n.ipv6_prefix ?? "",
+  };
+}
 
 function toPayload(f: NetworkForm) {
   return {
@@ -18,17 +49,34 @@ function toPayload(f: NetworkForm) {
     gateway: f.gateway.trim() || null,
     dns_servers: f.dns.split(/[\s,;]+/).map((d) => d.trim()).filter(Boolean),
     purpose: f.purpose.trim() || null,
+    site_id: f.site_id || null,
+    kind: f.kind || null,
+    dns_suffix: f.dns_suffix.trim() || null,
+    dhcp_range: f.dhcp_range.trim() || null,
+    ipv6_prefix: f.ipv6_prefix.trim() || null,
   };
 }
 
 function NetworkFields({ form, setForm }: { form: NetworkForm; setForm: (f: NetworkForm) => void }) {
+  const sites = useSites();
   return (
     <>
       <Field label="Name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       <Field label="Netz (CIDR)" required placeholder="192.168.10.0/24" value={form.cidr} onChange={(e) => setForm({ ...form, cidr: e.target.value })} />
       <Field label="VLAN-ID" inputMode="numeric" value={form.vlan_id} onChange={(e) => setForm({ ...form, vlan_id: e.target.value })} />
       <Field label="Gateway" placeholder="192.168.10.1" value={form.gateway} onChange={(e) => setForm({ ...form, gateway: e.target.value })} />
-      <Field label="DNS-Server" hint="Mehrere durch Komma getrennt" value={form.dns} onChange={(e) => setForm({ ...form, dns: e.target.value })} />
+      <Field label="DNS-Server" hint="Mehrere durch Komma getrennt (1., 2. …)" value={form.dns} onChange={(e) => setForm({ ...form, dns: e.target.value })} />
+      <Field label="DNS-Suffix" placeholder="home.lan" value={form.dns_suffix} onChange={(e) => setForm({ ...form, dns_suffix: e.target.value })} />
+      <Field label="DHCP-Bereich" hint="z. B. 192.168.20.10-199" value={form.dhcp_range} onChange={(e) => setForm({ ...form, dhcp_range: e.target.value })} />
+      <Field label="IPv6-Präfix" placeholder="fd00:10::/64" value={form.ipv6_prefix} onChange={(e) => setForm({ ...form, ipv6_prefix: e.target.value })} />
+      <Select label="Netzart" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as "" | NetworkKind })}>
+        <option value="">– keine –</option>
+        {Object.entries(NETWORK_KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+      </Select>
+      <Select label="Standort" value={form.site_id} onChange={(e) => setForm({ ...form, site_id: e.target.value })}>
+        <option value="">– keiner –</option>
+        {sites.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </Select>
       <Field label="Zweck" value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })} />
     </>
   );
@@ -45,6 +93,11 @@ export function NetworksPage() {
   const [form, setForm] = useState<NetworkForm>(EMPTY);
   const [error, setError] = useState<string | null>(null);
   const networks = useQuery({ queryKey: ["networks"], queryFn: () => api.get<Network[]>("/networks") });
+  const sites = useSites();
+  const [params, setParams] = useSearchParams();
+  const site = params.get("standort") ?? "";
+  const shown = (networks.data ?? []).filter((n) => !site || n.site_id === site);
+  const siteName = (id: string | null) => sites.data?.find((x) => x.id === id)?.name;
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
@@ -62,21 +115,34 @@ export function NetworksPage() {
     <>
       <h1 className="text-2xl font-semibold tracking-tight">Netze</h1>
       {networks.error && <Alert>{errorMessage(networks.error)}</Alert>}
+      {(sites.data?.length ?? 0) > 0 && (
+        <div className="max-w-xs">
+          <Select label="Standort" value={site} onChange={(e) => setParams(e.target.value ? { standort: e.target.value } : {}, { replace: true })}>
+            <option value="">Alle</option>
+            {sites.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </Select>
+        </div>
+      )}
       <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-        {networks.data?.map((n) => (
+        {shown.map((n) => (
           <li key={n.id}>
             <Link to={`/netze/${n.id}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-900">
               <div>
                 <p className="font-medium">
                   {n.name} <code className="font-mono text-sm font-normal">{n.cidr}</code>
                 </p>
-                <p className="text-sm text-slate-600 dark:text-slate-400">{n.purpose ?? usage(n)}</p>
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  {[n.purpose ?? usage(n), siteName(n.site_id)].filter(Boolean).join(" · ")}
+                </p>
               </div>
-              {n.vlan_id !== null && <Badge tone="info">VLAN {n.vlan_id}</Badge>}
+              <span className="flex flex-wrap gap-1">
+                {n.kind && <Badge>{NETWORK_KIND_LABEL[n.kind]}</Badge>}
+                {n.vlan_id !== null && <Badge tone="info">VLAN {n.vlan_id}</Badge>}
+              </span>
             </Link>
           </li>
         ))}
-        {networks.data?.length === 0 && <li className="px-4 py-6 text-sm text-slate-600">Noch keine Netze erfasst.</li>}
+        {networks.data && shown.length === 0 && <li className="px-4 py-6 text-sm text-slate-600">Noch keine Netze erfasst.</li>}
       </ul>
       {me?.role === "admin" && (
         <Card title="Neues Netz">
@@ -99,6 +165,7 @@ export function NetworkDetailPage() {
   const [editing, setEditing] = useState<NetworkForm | null>(null);
   const [error, setError] = useState<string | null>(null);
   const detail = useQuery({ queryKey: ["network", id], queryFn: () => api.get<NetworkDetail>(`/networks/${id}`) });
+  const sites = useSites();
 
   if (detail.isPending) return <p className="text-sm">Wird geladen …</p>;
   if (detail.error) return <Alert>{errorMessage(detail.error)}</Alert>;
@@ -141,7 +208,7 @@ export function NetworkDetailPage() {
         actions={
           me?.role === "admin" && !editing ? (
             <div className="flex gap-2">
-              <Button variant="secondary" onClick={() => setEditing({ name: n.name, vlan_id: n.vlan_id?.toString() ?? "", cidr: n.cidr, gateway: n.gateway ?? "", dns: n.dns_servers.join(", "), purpose: n.purpose ?? "" })}>
+              <Button variant="secondary" onClick={() => setEditing(fromNetwork(n))}>
                 Bearbeiten
               </Button>
               <Button variant="danger" onClick={remove}>Löschen</Button>
@@ -160,9 +227,16 @@ export function NetworkDetailPage() {
         ) : (
           <dl className="divide-y divide-slate-200 dark:divide-slate-800">
             <DetailRow label="Netz">{n.cidr}</DetailRow>
+            {n.ipv6_prefix && <DetailRow label="IPv6-Präfix">{n.ipv6_prefix}</DetailRow>}
+            <DetailRow label="Netzart">{n.kind ? NETWORK_KIND_LABEL[n.kind] : "–"}</DetailRow>
+            <DetailRow label="Standort">{formatValue(sites.data?.find((x) => x.id === n.site_id)?.name ?? null)}</DetailRow>
             <DetailRow label="VLAN">{formatValue(n.vlan_id)}</DetailRow>
             <DetailRow label="Gateway">{formatValue(n.gateway)}</DetailRow>
-            <DetailRow label="DNS-Server">{formatValue(n.dns_servers)}</DetailRow>
+            <DetailRow label="DNS-Server 1">{formatValue(n.dns_servers[0] ?? null)}</DetailRow>
+            <DetailRow label="DNS-Server 2">{formatValue(n.dns_servers[1] ?? null)}</DetailRow>
+            {n.dns_servers.length > 2 && <DetailRow label="Weitere DNS-Server">{n.dns_servers.slice(2).join(", ")}</DetailRow>}
+            <DetailRow label="DNS-Suffix">{formatValue(n.dns_suffix)}</DetailRow>
+            <DetailRow label="DHCP-Bereich">{formatValue(n.dhcp_range)}</DetailRow>
             <DetailRow label="Zweck">{formatValue(n.purpose)}</DetailRow>
             <DetailRow label="Belegung">{usage(n)}</DetailRow>
           </dl>

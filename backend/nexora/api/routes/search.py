@@ -43,11 +43,25 @@ class AccessHit(BaseModel):
     username: str | None
 
 
+class RecordHit(BaseModel):
+    id: uuid.UUID
+    title: str
+    template: str
+    template_id: uuid.UUID
+
+
+class SiteHit(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
 class SearchOut(BaseModel):
     assets: list[AssetHit]
     networks: list[NetworkHit]
     services: list[ServiceHit]
     access: list[AccessHit]
+    records: list[RecordHit] = []
+    sites: list[SiteHit] = []
 
 
 @router.get("/search", response_model=SearchOut)

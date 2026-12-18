@@ -30,8 +30,12 @@ async def reset_users(app: FastAPI) -> None:
         )
         await db.execute(text("DELETE FROM job_schedule WHERE kind = 'discovery.run'"))
         await db.execute(
-            text("TRUNCATE network_client, snmp_profile, topology_edge, access_ref CASCADE")
+            text(
+                "TRUNCATE network_client, snmp_profile, topology_edge, access_ref, doc_record, "
+                "site CASCADE"
+            )
         )
+        await db.execute(text("DELETE FROM doc_template WHERE NOT builtin"))
         await db.commit()
 
 

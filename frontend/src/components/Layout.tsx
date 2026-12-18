@@ -58,19 +58,29 @@ function subClass({ isActive }: { isActive: boolean }) {
 type Item = { to: string; label: string; end?: boolean; admin?: boolean; also?: string[] };
 type Section = { label: string; to: string; match: string[]; items: Item[] };
 
-/** Menü in vier Bereichen; die Unterpunkte erscheinen als zweite Zeile. */
+/** Menü in fünf Bereichen; die Unterpunkte erscheinen als zweite Zeile. */
 export const SECTIONS: Section[] = [
   { label: "Übersicht", to: "/", match: ["/"], items: [] },
   {
     label: "Inventar",
     to: "/assets",
-    match: ["/assets", "/netze", "/topologie", "/dienste", "/zugaenge"],
+    match: ["/assets", "/netze", "/topologie", "/dienste", "/zugaenge", "/standorte"],
     items: [
       { to: "/assets", label: "Assets" },
       { to: "/netze", label: "Netze" },
       { to: "/topologie", label: "Topologie" },
       { to: "/dienste", label: "Dienste" },
       { to: "/zugaenge", label: "Zugänge" },
+      { to: "/standorte", label: "Standorte" },
+    ],
+  },
+  {
+    label: "Dokumentation",
+    to: "/doku",
+    match: ["/doku", "/vorlagen"],
+    items: [
+      { to: "/doku", label: "Einträge", also: ["/doku/"] },
+      { to: "/vorlagen", label: "Vorlagen", admin: true },
     ],
   },
   {

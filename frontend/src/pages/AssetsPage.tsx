@@ -9,6 +9,7 @@ import {
   type AssetStatus,
   type AssetType,
 } from "../api/inventory";
+import { useSites } from "../api/knowledge";
 import { useAuth } from "../auth/AuthContext";
 import { useDebounced } from "../components/hooks";
 import StatusDot from "../components/StatusDot";
@@ -26,6 +27,8 @@ export default function AssetsPage() {
   const search = useDebounced(q.trim());
   const typeParam = params.get("typ") ?? "";
   const type = (typeParam in ASSET_TYPE_LABEL ? typeParam : "") as AssetType | "";
+  const site = params.get("standort") ?? "";
+  const sites = useSites();
   const statusParam = params.get("status") ?? "";
   const status = (statusParam in ASSET_STATUS_LABEL ? statusParam : "") as AssetStatus | "";
 
@@ -38,16 +41,17 @@ export default function AssetsPage() {
   };
 
   const query = useInfiniteQuery({
-    queryKey: ["assets", { search, type, status }],
+    queryKey: ["assets", { search, type, status, site }],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       api.get<AssetPage>("/assets", {
-        query: { q: search, asset_type: type, status, limit: 100, cursor: pageParam },
+        query: { q: search, asset_type: type, status, site_id: site, limit: 100, cursor: pageParam },
       }),
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
-  const filtered = Boolean(search || type || status);
+  const filtered = Boolean(search || type || status || site);
+  const hasSites = (sites.data?.length ?? 0) > 0;
 
   return (
     <>
@@ -62,10 +66,10 @@ export default function AssetsPage() {
           </Link>
         )}
       </div>
-      <div role="search" className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
+      <div role="search" className={`grid gap-3 sm:items-end ${hasSites ? "sm:grid-cols-[2fr_1fr_1fr_1fr_auto]" : "sm:grid-cols-[2fr_1fr_1fr_auto]"}`}>
         <Field
           label="Suche"
-          hint="Name, Hostname, IP- oder MAC-Adresse"
+          hint="Name, Funktion, Hostname, IP- oder MAC-Adresse"
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -82,6 +86,12 @@ export default function AssetsPage() {
             <option key={value} value={value}>{label}</option>
           ))}
         </Select>
+        {hasSites && (
+          <Select label="Standort" value={site} onChange={(e) => setFilter("standort", e.target.value)}>
+            <option value="">Alle</option>
+            {sites.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </Select>
+        )}
         {filtered && (
           <Button variant="ghost" onClick={() => { setQ(""); setParams(new URLSearchParams(), { replace: true }); }}>
             Zurücksetzen
@@ -121,8 +131,10 @@ export default function AssetsPage() {
                       {a.tags.map((t) => <Badge key={t} tone="info">{t}</Badge>)}
                     </span>
                   )}
-                  {a.hostname && a.hostname !== a.name && (
-                    <span className="block text-xs text-slate-500 dark:text-slate-400">{a.hostname}</span>
+                  {(a.role || (a.hostname && a.hostname !== a.name)) && (
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">
+                      {[a.role, a.hostname !== a.name ? a.hostname : null, a.site_name].filter(Boolean).join(" · ")}
+                    </span>
                   )}
                 </td>
                 <td className="hidden px-3 py-2 text-slate-700 sm:table-cell dark:text-slate-300">{ASSET_TYPE_LABEL[a.asset_type]}</td>

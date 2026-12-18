@@ -66,6 +66,7 @@ async def list_assets(
     status_filter: Annotated[AssetStatus | None, Query(alias="status")] = None,
     parent_id: uuid.UUID | None = None,
     tag: Annotated[str | None, Query(max_length=50)] = None,
+    site_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     cursor: Annotated[str | None, Query(max_length=500)] = None,
 ) -> AssetPage:
@@ -75,6 +76,7 @@ async def list_assets(
         status=status_filter,
         parent_id=parent_id,
         tag=tag.lower() if tag else None,
+        site_id=site_id,
     )
     rows, next_cursor = await assets.list_assets(db, flt, limit=limit, cursor=cursor)
     extras = await assets.list_extras(db, rows)

@@ -2,6 +2,23 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
+Version 1.2.0 – 18.12.2026
+- Added: Standorte (Inventar › Standorte) mit Adresse und Beschreibung; Assets, Netze und Einträge lassen sich einem Standort zuordnen und danach filtern.
+- Added: Netze mit DNS-Suffix, DHCP-Bereich (Kurzform „192.168.20.10-199“ wird ergänzt und gegen das Netz geprüft), IPv6-Präfix, Netzart (Management, Server, Clients, IoT, DMZ, Gast, VPN, WAN) und Standort; Anzeige DNS-Server 1 und 2 getrennt.
+- Added: Assets mit Feld „Funktion“ (z. B. „PiHole Gastnetz“, durchsuchbar) und Standort; „Ort“ beschreibt die Stelle innerhalb des Standorts.
+- Added: Gerätetyp USV (eigenes Symbol in der Topologie, nur bei „Verbunden mit“ wählbar).
+- Added: Zugänge mit Kategorie (Administrator, Dienstkonto, Gerät, Webportal, Anbieter, Sonstiges) und beliebig vielen weiteren Geheimnissen je Zugang (PIN, Wiederherstellungsschlüssel …), verschlüsselt wie das Passwort; Kopieren eines Zugangs nimmt sie mit.
+- Added: Dokumentation mit frei definierbaren Vorlagen (wie die Flexible Assets von IT Glue): Feldtypen Text, Markdown, Zahl, Datum, Auswahl, URL, Ja/Nein, Verweise auf Assets, Netze, Standorte und Zugänge sowie verschlüsselte Geheimnisfelder. Verwaltung › Vorlagen zum Anpassen und Anlegen.
+- Added: Mitgelieferte Vorlagen Wichtige Hinweise, Internetzugang, WLAN, E-Mail und Provider, Lizenz, USV, Sicherungskonzept, Software-Anleitung und Konto (Kontotyp Microsoft-Konto, Google-Konto, Apple-ID, E-Mail-Postfach, Lokales Konto, Sonstiges).
+- Added: Einträge als „Wichtig“ anheften; sie erscheinen oben in der Übersicht und im Bericht im Kapitel „Wichtig“.
+- Added: Ablaufwarnungen für Datumsfelder (z. B. Vertragsende, Lizenzablauf, Batteriewechsel, Wiederherstellungstest) 30 Tage vorher und bei Überschreitung in den Hinweisen der Übersicht.
+- Added: QR-Code zum Verbinden mit einem WLAN (enthält das Kennwort; nur mit dem Recht „Passwörter abrufen“, im Audit-Log).
+- Added: Verknüpfte Dokumentation im Reiter „Dokumentation“ eines Assets; globale Suche findet Einträge und Standorte.
+- Added: Notfallexport (Verwaltung › Berichte): Gesamtdokumentation mit allen Passwörtern und Geheimnissen als PDF und JSON in einem 7z-Archiv, AES-256-verschlüsselt einschließlich der Dateinamen; öffnbar mit 7-Zip, NanaZip, Keka und p7zip.
+- Changed: PDF-Bericht mit Standorten, Netzsteckbriefen (DNS-Suffix, DHCP-Bereich, IPv6), Funktion je Asset, Kapitel „Wichtig“ und „Dokumentation“; Geheimnisfelder erscheinen nur als „hinterlegt“.
+- Security: Geheimnisfelder und weitere Geheimnisse liegen nie in den Feldwerten, sondern einzeln AES-256-GCM-verschlüsselt im Secret-Speicher; Abruf nur mit dem Recht „Passwörter abrufen“, jeder Abruf im Audit-Log (ohne Wert). Text- und Markdown-Felder lehnen offensichtliche Klartextpasswörter ab.
+- Security: Notfallexport nur für Administratoren mit dem Recht „Passwörter abrufen“ und erneuter Eingabe des Anmeldepassworts; Passphrase mit Passwortrichtlinie (mindestens 12 Zeichen, nicht das Anmeldepasswort); Klartext entsteht nur im Arbeitsspeicher; Erfolg und Ablehnung stehen im Audit-Log.
+
 Version 1.1.1 – 18.12.2026
 - Fixed: Installation von 1.1.0 scheiterte mit „No module named 'httpx'“: die Bibliothek für die Update-Funktion war nur als Entwicklungsabhängigkeit eingetragen und fehlte im Paket. Jetzt Laufzeitabhängigkeit.
 - Added: Der Paketbau installiert das Paket probeweise offline aus den mitgelieferten Wheels in eine leere Umgebung und importiert jedes Modul; fehlt eine Abhängigkeit, bricht der Bau ab.

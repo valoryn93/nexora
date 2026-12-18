@@ -43,6 +43,8 @@ EDITABLE_FIELDS = (
     "connected_to_id",
     "hostname",
     "description",
+    "role",
+    "site_id",
     "location",
     "manufacturer",
     "model",
@@ -61,6 +63,7 @@ NOT_A_HOST = frozenset(
         AssetType.PRINTER,
         AssetType.IOT,
         AssetType.CLIENT,
+        AssetType.UPS,  # ab 1.2.0; gab es zur Zeit von Migration 0012 noch nicht
     }
 )
 # Gasttypen hängen in der Topologie immer als Baum unter ihrem Host bzw. ihrer Anbindung.
@@ -82,6 +85,7 @@ class AssetFilter:
     status: AssetStatus | None = None
     parent_id: uuid.UUID | None = None
     tag: str | None = None
+    site_id: uuid.UUID | None = None
 
 
 def encode_cursor(name: str, asset_id: uuid.UUID) -> str:
@@ -120,6 +124,7 @@ async def list_assets(
                 Asset.name.ilike(pattern),
                 Asset.hostname.ilike(pattern),
                 Asset.description.ilike(pattern),
+                Asset.role.ilike(pattern),
                 Asset.id.in_(address_match),
             )
         )
@@ -131,6 +136,8 @@ async def list_assets(
         stmt = stmt.where(Asset.parent_id == flt.parent_id)
     if flt.tag:
         stmt = stmt.where(Asset.tags.contains([flt.tag]))
+    if flt.site_id:
+        stmt = stmt.where(Asset.site_id == flt.site_id)
     if cursor:
         name, last_id = decode_cursor(cursor)
         stmt = stmt.where(or_(Asset.name > name, and_(Asset.name == name, Asset.id > last_id)))
@@ -320,7 +327,9 @@ _OS_BY_ASSET_TYPE = {
 }
 # Netzwerkgeräte ohne erfasstes Betriebssystem bekommen keine Angabe und tauchen in der
 # Betriebssystem-Statistik nicht auf.
-_NO_OS_TYPES = frozenset({AssetType.SWITCH, AssetType.ACCESS_POINT, AssetType.ROUTER})
+_NO_OS_TYPES = frozenset(
+    {AssetType.SWITCH, AssetType.ACCESS_POINT, AssetType.ROUTER, AssetType.UPS}
+)
 # Übrige Geräte ohne erfasstes Betriebssystem: gruppiert nach Gerätetyp statt „Unbekannt“
 _FIRMWARE_BY_ASSET_TYPE = {
     AssetType.PRINTER: "Drucker-Firmware",
@@ -412,6 +421,7 @@ async def list_extras(db: AsyncSession, rows: list[Asset]) -> dict[uuid.UUID, di
             "os": None,
             "parent_name": None,
             "connected_to_name": None,
+            "site_name": None,
         }
         for a in rows
     }
@@ -444,7 +454,18 @@ async def list_extras(db: AsyncSession, rows: list[Asset]) -> dict[uuid.UUID, di
         if parent_ids
         else {}
     )
+    site_ids = {a.site_id for a in rows if a.site_id}
+    sites: dict[uuid.UUID, str] = {}
+    if site_ids:
+        from nexora.db.models import Site
+
+        sites = dict(
+            (await db.execute(select(Site.id, Site.name).where(Site.id.in_(site_ids))))
+            .tuples()
+            .all()
+        )
     for a in rows:
+        extras[a.id]["site_name"] = sites.get(a.site_id) if a.site_id else None
         extras[a.id]["os"] = os_label(a.asset_type, values.get(a.id, {}))
         extras[a.id]["parent_name"] = parents.get(a.parent_id) if a.parent_id else None
         extras[a.id]["connected_to_name"] = (
@@ -555,8 +576,15 @@ async def _sync_identity(
 # --------------------------------------------------------------------- Assets
 
 
+async def _check_site(db: AsyncSession, site_id: uuid.UUID | None) -> None:
+    from nexora.services.knowledge import ensure_site
+
+    await ensure_site(db, site_id)
+
+
 async def create_asset(db: AsyncSession, data: dict[str, Any], actor: User) -> Asset:
     await _check_relations(db, None, data.get("parent_id"), data.get("connected_to_id"))
+    await _check_site(db, data.get("site_id"))
     asset = Asset(**data, source=RecordSource.MANUAL)
     asset.locked_fields = sorted(k for k, v in data.items() if v not in (None, [], ""))
     db.add(asset)
@@ -582,6 +610,8 @@ async def update_asset(
 ) -> Asset:
     if asset.version != expected_version:
         raise VersionConflict()
+    if data.get("site_id") is not None:
+        await _check_site(db, data["site_id"])
     if "parent_id" in data or "connected_to_id" in data:
         await _check_relations(
             db,

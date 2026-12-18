@@ -7,6 +7,7 @@ import { HEALTH_LABEL, type Health } from "../components/StatusDot";
 import { useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import type { HomelabWarning } from "../api/docs";
+import { PinnedCard } from "./KnowledgePages";
 import { Alert, Badge, Button, Card } from "../components/ui";
 
 function Tile({ label, value, to }: { label: string; value: number | string; to?: string }) {
@@ -101,6 +102,7 @@ export default function DashboardPage() {
           <Tile label="Berichte" value={summary.data.reports ?? 0} to="/berichte" />
         </div>
       )}
+      <PinnedCard />
       {summary.data?.update_available && (
         <Alert kind="info">
           Nexora {summary.data.update_available} ist verfügbar.{" "}
@@ -156,12 +158,12 @@ export default function DashboardPage() {
         <Card title={`Hinweise (${warnings.data.length})`}>
           <ul className="divide-y divide-slate-200 text-sm dark:divide-slate-800">
             {warnings.data.map((w, i) => (
-              <li key={`${w.code}-${w.asset_id ?? i}`} className="flex flex-wrap items-start gap-2 py-1.5">
+              <li key={`${w.code}-${w.asset_id ?? w.record_id ?? i}`} className="flex flex-wrap items-start gap-2 py-1.5">
                 <Badge tone={w.severity === "critical" ? "bad" : "warn"}>{w.severity === "critical" ? "Kritisch" : "Warnung"}</Badge>
                 <span className="min-w-0 flex-1">
                   {w.asset_id && <Link to={`/assets/${w.asset_id}`} className="font-medium underline">{w.asset_name}</Link>}
                   {w.asset_id && ": "}
-                  {w.message}
+                  {w.record_id ? <Link to={`/doku/${w.record_id}`} className="underline">{w.message}</Link> : w.message}
                 </span>
               </li>
             ))}

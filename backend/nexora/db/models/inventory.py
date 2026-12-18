@@ -45,6 +45,7 @@ class AssetType(enum.StrEnum):
     CLIENT = "client"
     PRINTER = "printer"
     IOT = "iot"
+    UPS = "ups"
     OTHER = "other"
 
 
@@ -86,11 +87,19 @@ def _uuid_pk() -> Mapped[uuid.UUID]:
     )
 
 
+NETWORK_KINDS = ("management", "server", "clients", "iot", "dmz", "guest", "vpn", "wan", "other")
+
+
 class Network(Base):
     __tablename__ = "network"
     __table_args__ = (
         CheckConstraint("vlan_id IS NULL OR vlan_id BETWEEN 1 AND 4094", name="vlan_range"),
+        CheckConstraint(
+            "kind IS NULL OR kind IN (" + ", ".join(f"'{k}'" for k in NETWORK_KINDS) + ")",
+            name="kind_values",
+        ),
         UniqueConstraint("cidr", name="uq_network_cidr"),
+        Index("ix_network_site_id", "site_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -101,6 +110,15 @@ class Network(Base):
     dns_servers: Mapped[list[str]] = mapped_column(ARRAY(INET), nullable=False, server_default="{}")
     purpose: Mapped[str | None] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text)
+    site_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("site.id", ondelete="SET NULL")
+    )
+    # Art des Netzes (Management, Server, Clients, IoT, DMZ, Gast, VPN, WAN, Sonstiges)
+    kind: Mapped[str | None] = mapped_column(String(20))
+    dns_suffix: Mapped[str | None] = mapped_column(String(253))
+    # DHCP-Bereich als „erste-letzte“ Adresse, z. B. 192.168.20.10-192.168.20.199
+    dhcp_range: Mapped[str | None] = mapped_column(String(100))
+    ipv6_prefix: Mapped[str | None] = mapped_column(CIDR)
     source: Mapped[RecordSource] = mapped_column(
         _enum(RecordSource, "record_source"), nullable=False, server_default="manual"
     )
@@ -123,6 +141,7 @@ class Asset(Base):
         Index("ix_asset_name", "name"),
         Index("ix_asset_parent_id", "parent_id"),
         Index("ix_asset_connected_to_id", "connected_to_id"),
+        Index("ix_asset_site_id", "site_id"),
         Index("ix_asset_tags", "tags", postgresql_using="gin"),
     )
 
@@ -142,6 +161,12 @@ class Asset(Base):
     )
     hostname: Mapped[str | None] = mapped_column(String(253))
     description: Mapped[str | None] = mapped_column(Text)
+    # „Funktion“: wofür das Gerät da ist, z. B. „PiHole Gastnetz“
+    role: Mapped[str | None] = mapped_column(String(200))
+    site_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("site.id", ondelete="SET NULL")
+    )
+    # Ort innerhalb des Standorts, z. B. „Keller, Rack“
     location: Mapped[str | None] = mapped_column(String(200))
     manufacturer: Mapped[str | None] = mapped_column(String(100))
     model: Mapped[str | None] = mapped_column(String(100))

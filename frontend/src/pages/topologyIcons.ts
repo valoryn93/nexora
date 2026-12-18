@@ -22,6 +22,8 @@ const PATHS: Record<string, string> = {
   laptop: '<rect x="7" y="7" width="18" height="13" rx="1.5"/><path d="M3 25h26"/>',
   // Netz: Wolke
   network: '<path d="M10 24h13a5 5 0 000-10 7 7 0 00-13.5-1.5A5.5 5.5 0 0010 24z"/>',
+  // USV: Batterie mit Blitz
+  battery: '<rect x="4" y="9" width="22" height="14" rx="2"/><path d="M26 13h2v6h-2"/><path d="M16 11l-4 6h5l-2 5"/>',
   // Sonstiges/IoT: Punkt mit Ring
   other: '<circle cx="16" cy="16" r="10"/><circle cx="16" cy="16" r="3"/>',
 };
@@ -40,6 +42,7 @@ const BY_TYPE: Record<string, string> = {
   home_assistant: "home",
   printer: "printer",
   client: "laptop",
+  ups: "battery",
   network: "network",
 };
 

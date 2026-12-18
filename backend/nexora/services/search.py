@@ -1,4 +1,4 @@
-"""Globale Suche über Assets, Netze, Dienste und Zugänge (ohne Passwörter)."""
+"""Globale Suche über Assets, Netze, Dienste, Zugänge und Dokumentation (ohne Geheimnisse)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy import Text, cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nexora.db.models import AccessRef, Asset, Network, Service
+from nexora.db.models import AccessRef, Asset, DocRecord, DocTemplate, Network, Service, Site
 from nexora.services import assets as asset_service
 
 PER_GROUP = 8
@@ -41,6 +41,7 @@ async def search(db: AsyncSession, term: str) -> dict[str, list[dict[str, Any]]]
                     Network.name.ilike(pattern),
                     cast(Network.cidr, Text).ilike(pattern),
                     Network.purpose.ilike(pattern),
+                    Network.dns_suffix.ilike(pattern),
                 )
             )
             .order_by(Network.name)
@@ -77,7 +78,31 @@ async def search(db: AsyncSession, term: str) -> dict[str, list[dict[str, Any]]]
             .limit(PER_GROUP)
         )
     ).all()
+    from nexora.services.knowledge import values_text
+
+    records = (
+        await db.execute(
+            select(DocRecord, DocTemplate.name)
+            .join(DocTemplate, DocTemplate.id == DocRecord.template_id)
+            .where(or_(DocRecord.title.ilike(pattern), values_text().ilike(pattern)))
+            .order_by(DocRecord.title)
+            .limit(PER_GROUP)
+        )
+    ).all()
+    sites = (
+        await db.execute(
+            select(Site)
+            .where(or_(Site.name.ilike(pattern), Site.address.ilike(pattern)))
+            .order_by(Site.name)
+            .limit(PER_GROUP)
+        )
+    ).scalars()
     return {
+        "records": [
+            {"id": r.id, "title": r.title, "template": name, "template_id": r.template_id}
+            for r, name in records
+        ],
+        "sites": [{"id": s.id, "name": s.name} for s in sites],
         "assets": found_assets,
         "networks": [{"id": n.id, "name": n.name, "cidr": str(n.cidr)} for n in networks],
         "services": [

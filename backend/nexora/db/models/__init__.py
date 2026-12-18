@@ -10,7 +10,7 @@ from nexora.db.models.discovery import (
     SourceKind,
     TlsMode,
 )
-from nexora.db.models.docs import AccessRef, AssetDoc, Service
+from nexora.db.models.docs import AccessRef, AccessSecret, AssetDoc, Service
 from nexora.db.models.inventory import (
     Asset,
     AssetFact,
@@ -25,6 +25,7 @@ from nexora.db.models.inventory import (
     RecordSource,
 )
 from nexora.db.models.jobs import Job, JobLog, JobSchedule, JobStatus, WorkerHeartbeat
+from nexora.db.models.knowledge import DocRecord, DocRecordSecret, DocTemplate, Site
 from nexora.db.models.netdev import InterfaceLink, NetworkClient, SnmpProfile, SnmpTarget
 from nexora.db.models.report import Report
 from nexora.db.models.ssh import AssetPackage, SshIdentity, SshTarget
@@ -32,6 +33,7 @@ from nexora.db.models.topology import TopologyEdge
 
 __all__ = [
     "AccessRef",
+    "AccessSecret",
     "AppSetting",
     "Asset",
     "AssetDoc",
@@ -46,6 +48,9 @@ __all__ = [
     "ChangeEvent",
     "DiscoveryCandidate",
     "DiscoverySource",
+    "DocRecord",
+    "DocRecordSecret",
+    "DocTemplate",
     "IdentityKind",
     "Interface",
     "InterfaceLink",
@@ -63,6 +68,7 @@ __all__ = [
     "RunStatus",
     "Secret",
     "Service",
+    "Site",
     "SnmpProfile",
     "SnmpTarget",
     "SourceKind",

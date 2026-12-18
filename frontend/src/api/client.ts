@@ -45,6 +45,12 @@ export function readCookie(name: string): string | undefined {
   return undefined;
 }
 
+/** CSRF-Kopfzeile für Anfragen, die nicht über apiRequest laufen (z. B. Dateidownloads). */
+export function csrfHeader(): Record<string, string> {
+  const token = readCookie(CSRF_COOKIE);
+  return token ? { "X-CSRF-Token": token } : {};
+}
+
 type RequestOptions = {
   body?: unknown;
   headers?: Record<string, string>;

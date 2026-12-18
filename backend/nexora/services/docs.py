@@ -18,7 +18,7 @@ from nexora.core.errors import (
     ValidationFailed,
     VersionConflict,
 )
-from nexora.db.models import AccessRef, Asset, AssetDoc, Service, User
+from nexora.db.models import AccessRef, AccessSecret, Asset, AssetDoc, Service, User
 from nexora.services import audit
 from nexora.services.secrets import SecretStore
 
@@ -305,10 +305,12 @@ async def delete_access(db: AsyncSession, ref: AccessRef, actor: User, store: Se
         object_id=ref.id,
         details={"name": ref.name},
     )
-    secret_id = ref.password_secret_id
+    secret_ids = [e.secret_id for e in await list_extra_secrets(db, ref.id)]
+    if ref.password_secret_id is not None:
+        secret_ids.append(ref.password_secret_id)
     await db.delete(ref)
     await db.flush()
-    if secret_id is not None:
+    for secret_id in secret_ids:
         await store.delete(db, secret_id)
 
 
@@ -336,11 +338,16 @@ async def copy_access(
         if ref.password_secret_id
         else None
     )
+    extras = [
+        (e.label, await store.read(db, e.secret_id, EXTRA_PURPOSE))
+        for e in await list_extra_secrets(db, ref.id)
+    ]
     created: list[AccessRef] = []
     for asset_id in targets:
         copy = AccessRef(
             asset_id=asset_id,
             name=ref.name,
+            category=ref.category,
             username=ref.username,
             url=ref.url,
             storage_location=ref.storage_location,
@@ -350,6 +357,11 @@ async def copy_access(
             copy.password_secret_id = (await store.create(db, PASSWORD_PURPOSE, password)).id
         db.add(copy)
         created.append(copy)
+    await db.flush()
+    for copy in created:
+        for label, value in extras:
+            secret = await store.create(db, EXTRA_PURPOSE, value)
+            db.add(AccessSecret(access_id=copy.id, label=label, secret_id=secret.id))
     await db.flush()
     await audit.record(
         db,
@@ -361,6 +373,7 @@ async def copy_access(
             "name": ref.name,
             "targets": [str(a) for a in targets],
             "password": password is not None,
+            "extra_secrets": len(extras),
         },
     )
     return created
@@ -383,3 +396,106 @@ async def reveal_password(db: AsyncSession, ref: AccessRef, actor: User, store: 
         details={"name": ref.name},
     )
     return password
+
+
+# ------------------------------------------------------------------ Weitere Geheimnisse
+
+EXTRA_PURPOSE = "access_ref.extra"
+MAX_EXTRA_SECRETS = 10
+
+
+async def list_extra_secrets(db: AsyncSession, access_id: uuid.UUID) -> list[AccessSecret]:
+    rows = await db.execute(
+        select(AccessSecret)
+        .where(AccessSecret.access_id == access_id)
+        .order_by(AccessSecret.created_at, AccessSecret.label)
+    )
+    return list(rows.scalars())
+
+
+async def extra_labels(
+    db: AsyncSession, access_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[tuple[uuid.UUID, str]]]:
+    result: dict[uuid.UUID, list[tuple[uuid.UUID, str]]] = {i: [] for i in access_ids}
+    if not access_ids:
+        return result
+    rows = await db.execute(
+        select(AccessSecret.access_id, AccessSecret.id, AccessSecret.label)
+        .where(AccessSecret.access_id.in_(access_ids))
+        .order_by(AccessSecret.created_at, AccessSecret.label)
+    )
+    for access_id, secret_id, label in rows.all():
+        result[access_id].append((secret_id, label))
+    return result
+
+
+async def add_extra_secret(
+    db: AsyncSession, ref: AccessRef, label: str, value: str, actor: User, store: SecretStore
+) -> AccessSecret:
+    existing = await list_extra_secrets(db, ref.id)
+    if len(existing) >= MAX_EXTRA_SECRETS:
+        raise ValidationFailed(f"Höchstens {MAX_EXTRA_SECRETS} weitere Geheimnisse je Zugang.")
+    if any(e.label.lower() == label.lower() for e in existing):
+        raise ConflictError(f"„{label}“ gibt es bei diesem Zugang schon.")
+    if _PASSWORD_HINT.search(label):
+        raise ValidationFailed("Die Bezeichnung darf keinen Wert enthalten.")
+    _check_password(value)
+    secret = await store.create(db, EXTRA_PURPOSE, value)
+    entry = AccessSecret(access_id=ref.id, label=label, secret_id=secret.id)
+    db.add(entry)
+    ref.version += 1
+    await db.flush()
+    await audit.record(
+        db,
+        "access_ref.secret_added",
+        actor=actor,
+        object_type="access_ref",
+        object_id=ref.id,
+        details={"name": ref.name, "label": label},
+    )
+    return entry
+
+
+async def _extra(db: AsyncSession, ref: AccessRef, secret_id: uuid.UUID) -> AccessSecret:
+    entry = await db.get(AccessSecret, secret_id)
+    if entry is None or entry.access_id != ref.id:
+        raise NotFoundError("Dieses Geheimnis gibt es bei dem Zugang nicht.")
+    return entry
+
+
+async def delete_extra_secret(
+    db: AsyncSession, ref: AccessRef, secret_id: uuid.UUID, actor: User, store: SecretStore
+) -> None:
+    entry = await _extra(db, ref, secret_id)
+    label = entry.label
+    await store.delete(db, entry.secret_id)  # Zeile folgt per CASCADE
+    await db.flush()
+    db.expunge(entry)
+    ref.version += 1
+    await db.flush()
+    await audit.record(
+        db,
+        "access_ref.secret_removed",
+        actor=actor,
+        object_type="access_ref",
+        object_id=ref.id,
+        details={"name": ref.name, "label": label},
+    )
+
+
+async def reveal_extra_secret(
+    db: AsyncSession, ref: AccessRef, secret_id: uuid.UUID, actor: User, store: SecretStore
+) -> str:
+    if not actor.can_reveal_secrets:
+        raise ForbiddenError("Dir fehlt das Recht, Passwörter abzurufen.")
+    entry = await _extra(db, ref, secret_id)
+    value = await store.read(db, entry.secret_id, EXTRA_PURPOSE)
+    await audit.record(
+        db,
+        "access_ref.secret_revealed",
+        actor=actor,
+        object_type="access_ref",
+        object_id=ref.id,
+        details={"name": ref.name, "label": entry.label},
+    )
+    return value

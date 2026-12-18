@@ -185,7 +185,14 @@ async def test_global_search(admin: AsyncClient, reader: AsyncClient) -> None:
     assert (await reader.get(f"{API}/search", params={"q": "%_"})).json()["assets"] == []
     # Leerzeichen allein ergeben keine Vollliste
     blank = (await reader.get(f"{API}/search", params={"q": "   "})).json()
-    assert blank == {"assets": [], "networks": [], "services": [], "access": []}
+    assert blank == {
+        "assets": [],
+        "networks": [],
+        "services": [],
+        "access": [],
+        "records": [],
+        "sites": [],
+    }
     assert (await reader.get(f"{API}/search", params={"q": "k"})).status_code == 422
 
 
@@ -236,8 +243,14 @@ async def test_copy_access_with_encrypted_password(
         assert len(refs) == 3 and len(secrets) == 3 and None not in secrets
         for secret in (await db.execute(select(Secret))).scalars():
             assert b"Kopier-Mich-1!" not in bytes(secret.ciphertext)
+        # Das Audit-Log ist append-only und wird zwischen Tests nicht geleert
         event = (
-            await db.execute(select(AuditEvent).where(AuditEvent.action == "access_ref.copied"))
+            await db.execute(
+                select(AuditEvent).where(
+                    AuditEvent.action == "access_ref.copied",
+                    AuditEvent.object_id == url.split("/")[-2],
+                )
+            )
         ).scalar_one()
         assert "Kopier-Mich-1!" not in str(event.details)
         assert event.details["targets"] and event.details["name"] == "Admin"

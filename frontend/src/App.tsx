@@ -18,6 +18,13 @@ import LoginPage from "./pages/LoginPage";
 import ClientsPage from "./pages/ClientsPage";
 import SnmpPage from "./pages/SnmpPage";
 import { AccessPage, ServicesPage } from "./pages/AssetDocs";
+import {
+  DocumentationPage,
+  RecordFormPage,
+  RecordPage,
+  SitesPage,
+  TemplatesPage,
+} from "./pages/KnowledgePages";
 import ReportsPage from "./pages/ReportsPage";
 import ScanPage from "./pages/ScanPage";
 import SystemPage from "./pages/SystemPage";
@@ -118,6 +125,12 @@ export function AppRoutes() {
         <Route path="berichte" element={<ReportsPage />} />
         <Route path="system" element={<SystemPage />} />
         <Route path="zugaenge" element={<AccessPage />} />
+        <Route path="standorte" element={<SitesPage />} />
+        <Route path="doku" element={<DocumentationPage />} />
+        <Route path="doku/neu" element={<RequireAdmin><RecordFormPage /></RequireAdmin>} />
+        <Route path="doku/:id" element={<RecordPage />} />
+        <Route path="doku/:id/bearbeiten" element={<RequireAdmin><RecordFormPage /></RequireAdmin>} />
+        <Route path="vorlagen" element={<RequireAdmin><TemplatesPage /></RequireAdmin>} />
         <Route path="jobs" element={<JobsPage />} />
         <Route path="jobs/:id" element={<JobDetailPage />} />
         <Route

@@ -17,8 +17,10 @@ from nexora.api.routes import (
     clients,
     discovery,
     docs,
+    emergency,
     health,
     jobs,
+    knowledge,
     networks,
     reports,
     search,
@@ -100,6 +102,8 @@ def create_app(settings: Settings) -> FastAPI:
         snmp,
         topology,
         search,
+        knowledge,
+        emergency,
     ):
         app.include_router(module.router, prefix=API_PREFIX)
 

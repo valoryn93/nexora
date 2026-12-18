@@ -172,11 +172,13 @@ async def delete_service(service_id: uuid.UUID, principal: AdminPrincipal, db: D
 
 
 Password = Annotated[str, StringConstraints(min_length=1, max_length=1000)]
+Category = Literal["admin", "service", "device", "web", "provider", "other"]
 
 
 class AccessIn(Input):
     asset_id: uuid.UUID | None = None
     name: Name
+    category: Category = "other"
     username: Short | None = None
     url: Url | None = None
     storage_location: Short | None = None
@@ -188,6 +190,7 @@ class AccessIn(Input):
 class AccessUpdateIn(Input):
     asset_id: uuid.UUID | None = None
     name: Name | None = None
+    category: Category | None = None
     username: Short | None = None
     url: Url | None = None
     storage_location: Short | None = None
@@ -196,44 +199,61 @@ class AccessUpdateIn(Input):
     remove_password: bool = False
 
 
+class ExtraSecretOut(BaseModel):
+    id: uuid.UUID
+    label: str
+
+
 class AccessOut(BaseModel):
     id: uuid.UUID
     asset: AssetLink | None
     name: str
+    category: str
     username: str | None
     url: str | None
     storage_location: str | None
     notes: str | None
     has_password: bool
+    extra_secrets: list[ExtraSecretOut] = []
     version: int
 
     @classmethod
-    def of(cls, ref: AccessRef, asset: Asset | None) -> AccessOut:
+    def of(
+        cls,
+        ref: AccessRef,
+        asset: Asset | None,
+        extras: list[tuple[uuid.UUID, str]] | None = None,
+    ) -> AccessOut:
         return cls(
             id=ref.id,
             asset=AssetLink(id=asset.id, name=asset.name, asset_type=asset.asset_type.value)
             if asset
             else None,
             name=ref.name,
+            category=ref.category,
             username=ref.username,
             url=ref.url,
             storage_location=ref.storage_location,
             notes=ref.notes,
             has_password=ref.password_secret_id is not None,
+            extra_secrets=[ExtraSecretOut(id=i, label=label) for i, label in extras or []],
             version=ref.version,
         )
 
 
 async def _access_out(db: Db, ref: AccessRef) -> AccessOut:
     asset = await db.get(Asset, ref.asset_id) if ref.asset_id else None
-    return AccessOut.of(ref, asset)
+    extras = await docs.extra_labels(db, [ref.id])
+    return AccessOut.of(ref, asset, extras[ref.id])
 
 
 @router.get("/access-refs", response_model=list[AccessOut])
 async def list_access(
     _: UserPrincipal, db: Db, asset_id: uuid.UUID | None = None
 ) -> list[AccessOut]:
-    return [AccessOut.of(r, a) for r, a in await docs.list_access(db, asset_id)]
+    rows = await docs.list_access(db, asset_id)
+    extras = await docs.extra_labels(db, [r.id for r, _ in rows])
+    return [AccessOut.of(r, a, extras[r.id]) for r, a in rows]
 
 
 @router.post("/access-refs", response_model=AccessOut, status_code=status.HTTP_201_CREATED)
@@ -308,6 +328,52 @@ async def reveal_password(
     return RevealOut(password=password)
 
 
+class ExtraSecretIn(Input):
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+    value: Password
+
+
+@router.post(
+    "/access-refs/{ref_id}/secrets", response_model=AccessOut, status_code=status.HTTP_201_CREATED
+)
+async def add_extra_secret(
+    ref_id: uuid.UUID, body: ExtraSecretIn, principal: AdminPrincipal, db: Db, request: Request
+) -> AccessOut:
+    """Weiteres Geheimnis (PIN, Wiederherstellungsschlüssel …) verschlüsselt hinterlegen."""
+    ref = await docs.get_access(db, ref_id)
+    await docs.add_extra_secret(db, ref, body.label, body.value, principal.user, _store(request))
+    return await _access_out(db, ref)
+
+
+@router.delete("/access-refs/{ref_id}/secrets/{secret_id}", response_model=AccessOut)
+async def delete_extra_secret(
+    ref_id: uuid.UUID, secret_id: uuid.UUID, principal: AdminPrincipal, db: Db, request: Request
+) -> AccessOut:
+    ref = await docs.get_access(db, ref_id)
+    await docs.delete_extra_secret(db, ref, secret_id, principal.user, _store(request))
+    return await _access_out(db, ref)
+
+
+class ExtraRevealOut(BaseModel):
+    value: str
+
+
+@router.post("/access-refs/{ref_id}/secrets/{secret_id}/reveal", response_model=ExtraRevealOut)
+async def reveal_extra_secret(
+    ref_id: uuid.UUID,
+    secret_id: uuid.UUID,
+    principal: UserPrincipal,
+    db: Db,
+    request: Request,
+    response: Response,
+) -> ExtraRevealOut:
+    value = await docs.reveal_extra_secret(
+        db, await docs.get_access(db, ref_id), secret_id, principal.user, _store(request)
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return ExtraRevealOut(value=value)
+
+
 # ------------------------------------------------------------------ Hinweise
 
 
@@ -317,6 +383,7 @@ class WarningOut(BaseModel):
     message: str
     asset_id: uuid.UUID | None
     asset_name: str | None
+    record_id: uuid.UUID | None = None
 
 
 @router.get("/warnings", response_model=list[WarningOut])

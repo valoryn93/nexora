@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
@@ -104,6 +104,8 @@ class AssetCreateIn(Input):
     connected_to_id: uuid.UUID | None = None
     hostname: Hostname = None
     description: OptLongText = None
+    role: OptText = None
+    site_id: uuid.UUID | None = None
     location: OptText = None
     manufacturer: Opt100 = None
     model: Opt100 = None
@@ -121,6 +123,8 @@ class AssetUpdateIn(Input):
     connected_to_id: uuid.UUID | None = None
     hostname: Hostname = None
     description: OptLongText = None
+    role: OptText = None
+    site_id: uuid.UUID | None = None
     location: OptText = None
     manufacturer: Opt100 = None
     model: Opt100 = None
@@ -144,6 +148,8 @@ class AssetOut(BaseModel):
     connected_to_id: uuid.UUID | None
     hostname: str | None
     description: str | None
+    role: str | None
+    site_id: uuid.UUID | None
     location: str | None
     manufacturer: str | None
     model: str | None
@@ -168,6 +174,7 @@ class AssetListItem(AssetOut):
     os: str | None = None
     parent_name: str | None = None
     connected_to_name: str | None = None
+    site_name: str | None = None
     health: str = "unknown"
 
 
@@ -364,6 +371,15 @@ def _ip_address(value: str) -> str:
 DnsServer = Annotated[str, StringConstraints(max_length=45), AfterValidator(_ip_address)]
 
 
+NetworkKind = Literal[
+    "management", "server", "clients", "iot", "dmz", "guest", "vpn", "wan", "other"
+]
+Opt253 = Annotated[
+    Annotated[str, StringConstraints(strip_whitespace=True, max_length=253)] | None,
+    BeforeValidator(_blank_to_none),
+]
+
+
 class NetworkIn(Input):
     name: Name
     vlan_id: VlanId | None = None
@@ -372,6 +388,11 @@ class NetworkIn(Input):
     dns_servers: Annotated[list[DnsServer], Field(max_length=6, default_factory=list)]
     purpose: OptText = None
     description: OptLongText = None
+    site_id: uuid.UUID | None = None
+    kind: NetworkKind | None = None
+    dns_suffix: Opt253 = None
+    dhcp_range: Opt100 = None
+    ipv6_prefix: Opt50 = None
 
 
 class NetworkUpdateIn(Input):
@@ -384,6 +405,11 @@ class NetworkUpdateIn(Input):
     dns_servers: Annotated[list[DnsServer], Field(max_length=6)] | None = None
     purpose: OptText = None
     description: OptLongText = None
+    site_id: uuid.UUID | None = None
+    kind: NetworkKind | None = None
+    dns_suffix: Opt253 = None
+    dhcp_range: Opt100 = None
+    ipv6_prefix: Opt50 = None
 
     @field_validator("name", "cidr", "dns_servers")
     @classmethod
@@ -402,6 +428,11 @@ class NetworkOut(BaseModel):
     dns_servers: list[str]
     purpose: str | None
     description: str | None
+    site_id: uuid.UUID | None
+    kind: str | None
+    dns_suffix: str | None
+    dhcp_range: str | None
+    ipv6_prefix: str | None
     source: RecordSource
     locked_fields: list[str]
     address_count: int
@@ -427,6 +458,11 @@ class NetworkOut(BaseModel):
             locked_fields=list(n.locked_fields or []),
             purpose=n.purpose,
             description=n.description,
+            site_id=n.site_id,
+            kind=n.kind,
+            dns_suffix=n.dns_suffix,
+            dhcp_range=n.dhcp_range,
+            ipv6_prefix=str(n.ipv6_prefix) if n.ipv6_prefix is not None else None,
             address_count=address_count,
             capacity=min(usable, 2**31 - 1),
             version=n.version,

@@ -16,6 +16,8 @@ import { formatBytes, isBackup } from "../api/discovery";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, DetailRow, Field, formatDateTime } from "../components/ui";
 import { AccessCard, DocTab, HomeAssistantInfo, ServicesCard } from "./AssetDocs";
+import { LinkedRecords } from "./KnowledgePages";
+import { useSites } from "../api/knowledge";
 import { LinksCard, NetworkCard, SnmpCard, SshCard, SystemTab } from "./AssetSystem";
 import { statusTone } from "./AssetsPage";
 import { previewUrl, useStartReport } from "./ReportsPage";
@@ -90,11 +92,14 @@ function RefList({ title, items }: { title: string; items: AssetRef[] }) {
 
 function Overview({ detail }: { detail: AssetDetail }) {
   const a = detail.asset;
+  const sites = useSites();
+  const site = sites.data?.find((s) => s.id === a.site_id);
   return (
     <>
     <Card title="Übersicht">
       <dl className="divide-y divide-slate-200 dark:divide-slate-800">
         <DetailRow label="Typ">{ASSET_TYPE_LABEL[a.asset_type]}</DetailRow>
+        {a.role && <DetailRow label="Funktion">{a.role}</DetailRow>}
         <DetailRow label="Status">
           <Badge tone={statusTone(a.status)}>{ASSET_STATUS_LABEL[a.status]}</Badge>
         </DetailRow>
@@ -105,7 +110,7 @@ function Overview({ detail }: { detail: AssetDetail }) {
           {detail.connected_to ? <Link className="text-sky-700 underline dark:text-sky-400" to={`/assets/${detail.connected_to.id}`}>{detail.connected_to.name}</Link> : "–"}
         </DetailRow>
         <DetailRow label="Hostname">{formatValue(a.hostname)}</DetailRow>
-        <DetailRow label="Standort">{formatValue(a.location)}</DetailRow>
+        <DetailRow label="Standort">{formatValue([site?.name, a.location].filter(Boolean))}</DetailRow>
         <DetailRow label="Hersteller / Modell">{formatValue([a.manufacturer, a.model].filter(Boolean))}</DetailRow>
         <DetailRow label="Seriennummer">{formatValue(a.serial_number)}</DetailRow>
         <DetailRow label="Tags">{formatValue(a.tags)}</DetailRow>
@@ -423,7 +428,12 @@ export default function AssetDetailPage() {
           <NetworkTab detail={detail.data} admin={admin} refresh={refresh} />
         </>
       )}
-      {tab === "doc" && <DocTab assetId={a.id} admin={admin} />}
+      {tab === "doc" && (
+        <>
+          <DocTab assetId={a.id} admin={admin} />
+          <LinkedRecords assetId={a.id} />
+        </>
+      )}
       {tab === "services" && (
         <>
           <ServicesCard assetId={a.id} admin={admin} />
