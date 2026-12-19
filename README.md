@@ -3,7 +3,8 @@
 Selbst gehostete Plattform, die das Homelab weitgehend automatisch dokumentiert
 und in einer späteren Ausbaustufe Wartung und Updates steuert.
 
-**Stand:** Version 1.1.0 – Dokumentationsplattform mit Updates per Klick aus GitHub-Releases.
+**Stand:** Version 1.2.4 – Dokumentationsplattform mit Standorten, freien Vorlagen,
+Zugängen, Notfallexport und Updates per Klick aus GitHub-Releases.
 Nexora erfasst Proxmox VE, PBS, OPNsense, Home Assistant, Debian-Systeme (SSH) und
 Netzwerkgeräte (SNMP, LLDP, MAC-Tabellen), scannt private Netze, zeichnet die
 Topologie, führt Dokumentation, Dienste und Zugänge (Passwörter verschlüsselt) je Asset,
@@ -12,39 +13,24 @@ Die vollständige Dokumentation liegt als PDF unter `docs/Nexora-Dokumentation.p
 
 ## Installation (Debian 13, amd64)
 
-Empfohlen ist ein unprivilegierter LXC mit 2 vCPU, 2 GB RAM und 16 GB Disk.
+Empfohlen ist ein frischer, unprivilegierter Debian-13-LXC mit 2 vCPU, 2 GB RAM und
+16 GB Disk. Als root im Container genügt ein Befehl:
 
 ```bash
-unzip nexora-0.6.1.zip
-cd nexora-0.6.1
-sudo ./install.sh
-```
-
-Das Skript fragt Hostname und IP-Adresse ab und schlägt passende Werte vor; Enter
-übernimmt den Vorschlag. Bei einer Aktualisierung werden die bisherigen Werte
-angeboten. Für automatisierte Läufe: `sudo ./install.sh --yes` (ohne
-Rückfragen), optional mit `--hostname`, `--address` oder `--no-address`.
-
-### Blanko-Installation mit einem Befehl
-
-In einem frischen Debian-13-LXC (als root) lädt `deploy/get-nexora.sh` das neueste
-Release, prüft die SHA-256-Prüfsumme, schlägt Hostname samt DNS-Suffix und
-IP-Adresse des Containers vor (Enter übernimmt) und startet `install.sh`, das die
-Werte vor der Installation noch einmal bestätigen lässt.
-
-```bash
-# Öffentliches Repository
 curl -fsSL https://raw.githubusercontent.com/valoryn93/nexora/main/deploy/get-nexora.sh | bash
-
-# Privates Repository: Fine-grained Token (nur dieses Repo, "Contents: Read-only")
-export NEXORA_GITHUB_TOKEN='<token>'
-curl -fsSL -H "Authorization: Bearer ${NEXORA_GITHUB_TOKEN}" \
-  https://raw.githubusercontent.com/valoryn93/nexora/main/deploy/get-nexora.sh | bash
 ```
 
-Optionale Variablen: `NEXORA_VERSION` (z. B. `1.2.0`), `NEXORA_HOSTNAME`,
-`NEXORA_ADDRESS`. Weitere Argumente gehen an `install.sh`. Ohne Terminal läuft die
-Installation mit den erkannten bzw. vorgegebenen Werten ohne Rückfragen.
+Das Skript `deploy/get-nexora.sh`
+
+1. installiert fehlende Hilfsprogramme (curl, jq, tar),
+2. lädt das neueste Release von GitHub und prüft die SHA-256-Prüfsumme,
+3. erkennt Hostname samt DNS-Suffix und die IP-Adresse des Containers und schlägt beide
+   vor (Enter übernimmt den Vorschlag),
+4. startet `install.sh`, das die Werte vor der Installation noch einmal bestätigen lässt.
+
+Optionale Variablen vor dem Aufruf: `NEXORA_VERSION` (z. B. `1.2.4`, sonst das neueste
+Release), `NEXORA_HOSTNAME`, `NEXORA_ADDRESS`. Ohne Terminal läuft die Installation mit
+den erkannten bzw. vorgegebenen Werten ohne Rückfragen.
 
 Danach ist Nexora unter `https://<hostname>/` erreichbar. Das Root-Zertifikat
 der internen CA liegt unter `/etc/nexora/ca-root.crt` und muss auf den Geräten
@@ -53,8 +39,9 @@ als vertrauenswürdige Zertifizierungsstelle importiert werden.
 Beim ersten Lauf legt der Installer den Administrator `admin` an und gibt das
 Startpasswort einmalig aus; es muss bei der ersten Anmeldung geändert werden.
 
-Ein erneuter Aufruf von `install.sh` mit einem neueren Archiv aktualisiert die
-Installation; Konfiguration, Daten und Benutzer bleiben erhalten.
+Aktualisieren lässt sich Nexora unter Verwaltung › System per Klick (siehe „Updates per
+Klick“). Ein erneuter Aufruf des Befehls oben installiert ebenfalls das neueste Release
+über die bestehende Installation; Konfiguration, Daten und Benutzer bleiben erhalten.
 
 ## Discovery einrichten (Proxmox VE und PBS)
 
@@ -189,8 +176,6 @@ Nexora prüft täglich die Releases im Repository aus `[update] repository` in
 unter **Verwaltung › System › Updates**. Ein eigener Root-Dienst (`nexora-update.service`)
 lädt das Paket, prüft alle Prüfsummen und startet `update.sh` mit Sicherung und Rücksprung.
 
-- Privates Repository: unter Verwaltung › System einen Fine-grained Token hinterlegen –
-  nur für dieses Repository, Berechtigung „Contents: Read-only“.
 - Release veröffentlichen: Version in `backend/pyproject.toml` und
   `frontend/package.json` erhöhen, `CHANGELOG.md` ergänzen, auf GitHub ein Release mit Tag
   `vX.Y.Z` veröffentlichen. Der Workflow „Release“ hängt `nexora-X.Y.Z.tar.gz` und die
