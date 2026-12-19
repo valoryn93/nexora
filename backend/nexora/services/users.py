@@ -121,6 +121,10 @@ async def update_user(
     if user.version != expected_version:
         raise VersionConflict()
     changed: dict[str, Any] = {}
+    if "username" in changes and changes["username"] != user.username:
+        # Der Anmeldename ist eindeutig; Audit-Einträge behalten den damaligen Namen.
+        changed["username"] = {"old": user.username, "new": changes["username"]}
+        user.username = changes["username"]
     if "display_name" in changes and changes["display_name"] != user.display_name:
         changed["display_name"] = {"old": user.display_name, "new": changes["display_name"]}
         user.display_name = changes["display_name"]
@@ -146,7 +150,11 @@ async def update_user(
     if not changed:
         return user
     user.version += 1
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise ConflictError("Der Benutzername ist bereits vergeben.") from None
     await audit.record(
         db,
         "user.updated",

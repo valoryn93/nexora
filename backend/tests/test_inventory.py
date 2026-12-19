@@ -481,3 +481,64 @@ async def test_bulk_update_validation_and_permissions(app: FastAPI, client: Asyn
         client, "/assets/bulk-update", {"ids": [asset["id"]], "changes": {"role": "x"}}
     )
     assert denied.status_code == 403
+
+
+async def test_bulk_update_networks(client: AsyncClient) -> None:
+    site = (await _post(client, "/sites", {"name": "Tatern"})).json()
+    n1 = (await _post(client, "/networks", {"name": "Server", "cidr": "192.168.10.0/24"})).json()
+    n2 = (await _post(client, "/networks", {"name": "IoT", "cidr": "192.168.20.0/24"})).json()
+    response = await _post(
+        client,
+        "/networks/bulk-update",
+        {
+            "ids": [n1["id"], n2["id"]],
+            "changes": {"site_id": site["id"], "dns_suffix": "tatern.lan", "kind": "server"},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"updated": 2, "unchanged": 0}
+    for network in (n1, n2):
+        detail = (await client.get(f"/api/v1/networks/{network['id']}")).json()["network"]
+        assert detail["site_id"] == site["id"] and detail["dns_suffix"] == "tatern.lan"
+        assert detail["kind"] == "server" and detail["version"] == 2
+
+    again = await _post(
+        client, "/networks/bulk-update", {"ids": [n1["id"]], "changes": {"kind": "server"}}
+    )
+    assert again.json() == {"updated": 0, "unchanged": 1}
+    cleared = await _post(
+        client,
+        "/networks/bulk-update",
+        {"ids": [n1["id"], n2["id"]], "changes": {"site_id": None, "dns_suffix": None}},
+    )
+    assert cleared.json() == {"updated": 2, "unchanged": 0}
+    detail = (await client.get(f"/api/v1/networks/{n1['id']}")).json()["network"]
+    assert detail["site_id"] is None and detail["dns_suffix"] is None
+
+
+async def test_bulk_update_networks_is_all_or_nothing_and_validated(client: AsyncClient) -> None:
+    n1 = (await _post(client, "/networks", {"name": "Server", "cidr": "192.168.10.0/24"})).json()
+    n2 = (await _post(client, "/networks", {"name": "IoT", "cidr": "192.168.20.0/24"})).json()
+    missing = "00000000-0000-4000-8000-000000000001"
+    # Ungültiger Standort: nichts wird geändert
+    bad = await _post(
+        client,
+        "/networks/bulk-update",
+        {"ids": [n1["id"], n2["id"]], "changes": {"kind": "iot", "site_id": missing}},
+    )
+    assert bad.status_code == 404
+    for network in (n1, n2):
+        detail = (await client.get(f"/api/v1/networks/{network['id']}")).json()["network"]
+        assert detail["kind"] is None and detail["version"] == 1
+    for body in (
+        {"ids": [], "changes": {"kind": "iot"}},
+        {"ids": [n1["id"], n1["id"]], "changes": {"kind": "iot"}},
+        {"ids": [n1["id"]], "changes": {}},
+        {"ids": [n1["id"]], "changes": {"kind": "gibtsnicht"}},
+        {"ids": [n1["id"]], "changes": {"cidr": "10.0.0.0/8"}},
+    ):
+        assert (await _post(client, "/networks/bulk-update", body)).status_code == 422, body
+    gone = await _post(
+        client, "/networks/bulk-update", {"ids": [missing], "changes": {"kind": "iot"}}
+    )
+    assert gone.status_code == 404

@@ -2,6 +2,12 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
+Version 1.2.3 – 19.12.2026
+- Added: Sammeländerung auch in der Netzliste (nur Admins): Netze markieren und Standort, Netzart oder DNS-Suffix gemeinsam setzen oder leeren; ganz oder gar nicht, jede Änderung steht einzeln in der Historie. API POST /networks/bulk-update.
+- Added: Benutzername (Anmeldename) und Anzeigename lassen sich unter Verwaltung › Benutzer ändern („Namen ändern“), auch beim Administrator und beim eigenen Konto. Ein vergebener Name wird abgelehnt, laufende Sitzungen bleiben gültig, das Audit-Log hält alten und neuen Namen fest.
+- Changed: Drucker erscheinen in der Betriebssystem-Statistik und -Spalte nicht mehr als „Drucker-Firmware“, sondern ohne Angabe wie die übrigen Netzwerkgeräte.
+- Removed: Hinweis „N Job(s) in den letzten 24 Stunden fehlgeschlagen“ aus der Übersicht; fehlgeschlagene Jobs bleiben unter Verwaltung › Jobs und im Systemstatus sichtbar.
+
 Version 1.2.2 – 19.12.2026
 - Added: Sammeländerung in der Assetliste (nur Admins): Assets per Kontrollkästchen markieren und „Verbunden mit“, „Läuft auf“, Standort oder Funktion gemeinsam setzen oder leeren. Die Änderung gilt ganz oder gar nicht, jedes Asset durchläuft dieselben Prüfungen wie die Einzeländerung (Ziel passt, kein Kreis), und die Historie jedes Assets hält sie einzeln fest. Zeigt das Ziel auf ein markiertes Asset, bleibt dieses dafür unverändert.
 - Added: API POST /assets/bulk-update (höchstens 200 Assets je Aufruf).

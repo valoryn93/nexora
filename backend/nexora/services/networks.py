@@ -242,6 +242,35 @@ async def update_network(
     return network
 
 
+async def bulk_update(
+    db: AsyncSession, ids: list[uuid.UUID], changes: dict[str, Any], actor: User
+) -> tuple[int, int]:
+    """Dieselben Änderungen für mehrere Netze, ganz oder gar nicht (siehe Assets)."""
+    rows = (
+        (
+            await db.execute(
+                select(Network).where(Network.id.in_(ids)).order_by(Network.id).with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if len(rows) != len(ids):
+        raise NotFoundError("Mindestens eines der ausgewählten Netze existiert nicht mehr.")
+    updated = unchanged = 0
+    for network in sorted(rows, key=lambda n: n.name.lower()):
+        before = network.version
+        try:
+            await update_network(db, network, dict(changes), expected_version=before, actor=actor)
+        except ValidationFailed as exc:
+            raise ValidationFailed(f"„{network.name}“: {exc.detail}") from exc
+        if network.version != before:
+            updated += 1
+        else:
+            unchanged += 1
+    return updated, unchanged
+
+
 async def delete_network(db: AsyncSession, network: Network, actor: User) -> None:
     snapshot = {k: history.jsonable(getattr(network, k)) for k in ("name", "vlan_id", "cidr")}
     network_id = network.id

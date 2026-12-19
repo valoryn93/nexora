@@ -113,6 +113,34 @@ describe("Assets", () => {
     expect(screen.getByRole("checkbox", { name: "pve01 auswählen" })).toBeChecked();
   });
 
+  it("ordnet mehrere markierte Netze gemeinsam zu", async () => {
+    const net = (id: string, name: string, cidr: string) => ({
+      id, name, cidr, vlan_id: null, gateway: null, dns_servers: [], purpose: null, description: null,
+      site_id: null, kind: null, dns_suffix: null, dhcp_range: null, ipv6_prefix: null,
+      source: "manual", version: 1, address_count: 0, capacity: 254, created_at: "", updated_at: "",
+    });
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /networks": { status: 200, body: [net("n1", "Server", "192.168.10.0/24"), net("n2", "IoT", "192.168.20.0/24")] },
+      "GET /sites": { status: 200, body: [] },
+      "POST /networks/bulk-update": { status: 200, body: { updated: 2, unchanged: 0 } },
+    });
+    const user = userEvent.setup();
+    renderAt("/netze");
+    await user.click(await screen.findByRole("checkbox", { name: "Alle angezeigten Netze auswählen" }));
+    const bar = screen.getByRole("region", { name: "Sammeländerung" });
+    expect(within(bar).getByText("2 Netze ausgewählt")).toBeInTheDocument();
+    await user.click(within(bar).getByRole("button", { name: /Gemeinsam zuordnen/ }));
+    await user.selectOptions(within(bar).getByLabelText("Was ändern?"), "dns_suffix");
+    await user.type(within(bar).getByLabelText("DNS-Suffix"), "tatern.lan");
+    await user.click(within(bar).getByRole("button", { name: "Anwenden" }));
+    expect(await screen.findByText("2 geändert, 0 unverändert.")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      ids: ["n1", "n2"],
+      changes: { dns_suffix: "tatern.lan" },
+    });
+  });
+
   it("legt ein Asset an", async () => {
     const calls = mockApi({
       "GET /auth/me": { status: 200, body: ADMIN },
@@ -268,7 +296,8 @@ describe("Übersicht und System", () => {
     // Worker-Kachel entfällt; stattdessen ein Hinweis, wenn er nicht läuft
     expect(screen.queryByText("Worker online")).not.toBeInTheDocument();
     expect(screen.getByText(/Hintergrunddienst \(Worker\) läuft nicht/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /1 Job\(s\) in den letzten 24 Stunden/ })).toBeInTheDocument();
+    // Fehlgeschlagene Jobs stehen nicht mehr in der Übersicht (nur unter Verwaltung › Jobs/System)
+    expect(screen.queryByText(/Job\(s\) in den letzten 24 Stunden/)).not.toBeInTheDocument();
     expect(screen.queryByText("Systemstatus")).not.toBeInTheDocument();
     // Read-only sieht keine Einrichtungsschritte
     expect(screen.queryByText("Erste Schritte")).not.toBeInTheDocument();

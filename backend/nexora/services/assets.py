@@ -325,14 +325,13 @@ _OS_BY_ASSET_TYPE = {
     AssetType.PBS: "Proxmox Backup Server",
     AssetType.HOME_ASSISTANT: "Home Assistant",
 }
-# Netzwerkgeräte ohne erfasstes Betriebssystem bekommen keine Angabe und tauchen in der
+# Netzwerkgeräte und Drucker ohne erfasstes Betriebssystem bekommen keine Angabe und tauchen in der
 # Betriebssystem-Statistik nicht auf.
 _NO_OS_TYPES = frozenset(
-    {AssetType.SWITCH, AssetType.ACCESS_POINT, AssetType.ROUTER, AssetType.UPS}
+    {AssetType.SWITCH, AssetType.ACCESS_POINT, AssetType.ROUTER, AssetType.UPS, AssetType.PRINTER}
 )
 # Übrige Geräte ohne erfasstes Betriebssystem: gruppiert nach Gerätetyp statt „Unbekannt“
 _FIRMWARE_BY_ASSET_TYPE = {
-    AssetType.PRINTER: "Drucker-Firmware",
     AssetType.IOT: "IoT-Firmware",
 }
 _OS_KEYS = ("system.os_name", "os.type", "opnsense.version")

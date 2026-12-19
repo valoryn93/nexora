@@ -254,7 +254,7 @@ def test_os_label() -> None:
     assert os_label(AssetType.FIREWALL, {"opnsense.version": "25.7"}) == "OPNsense"
     assert os_label(AssetType.SWITCH, {}) is None
     assert os_label(AssetType.ACCESS_POINT, {}) is None
-    assert os_label(AssetType.PRINTER, {}) == "Drucker-Firmware"
+    assert os_label(AssetType.PRINTER, {}) is None
     assert os_label(AssetType.SERVER, {}) == "Unbekannt"
 
 

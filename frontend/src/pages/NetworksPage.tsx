@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import {
@@ -14,6 +14,7 @@ import { useSites } from "../api/knowledge";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, DetailRow, Field, Select } from "../components/ui";
 import { confirmDialog } from "../components/confirm";
+import NetworkBulkBar from "../components/NetworkBulkBar";
 
 type NetworkForm = {
   name: string;
@@ -98,6 +99,21 @@ export function NetworksPage() {
   const site = params.get("standort") ?? "";
   const shown = (networks.data ?? []).filter((n) => !site || n.site_id === site);
   const siteName = (id: string | null) => sites.data?.find((x) => x.id === id)?.name;
+  const isAdmin = me?.role === "admin";
+
+  // Auswahl für die Sammeländerung; ein anderer Standortfilter beginnt mit leerer Auswahl.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  useEffect(() => setSelected(new Set()), [site]);
+  const shownIds = shown.map((n) => n.id);
+  const allSelected = shownIds.length > 0 && shownIds.every((id) => selected.has(id));
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(shownIds));
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
@@ -123,10 +139,26 @@ export function NetworksPage() {
           </Select>
         </div>
       )}
+      {isAdmin && <NetworkBulkBar ids={[...selected]} onClear={() => setSelected(new Set())} />}
+      {isAdmin && shown.length > 0 && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={allSelected} onChange={toggleAll} />
+          Alle angezeigten Netze auswählen
+        </label>
+      )}
       <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
         {shown.map((n) => (
-          <li key={n.id}>
-            <Link to={`/netze/${n.id}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-900">
+          <li key={n.id} className="flex items-center">
+            {isAdmin && (
+              <input
+                type="checkbox"
+                className="ml-4 shrink-0"
+                aria-label={`${n.name} auswählen`}
+                checked={selected.has(n.id)}
+                onChange={() => toggle(n.id)}
+              />
+            )}
+            <Link to={`/netze/${n.id}`} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-900">
               <div>
                 <p className="font-medium">
                   {n.name} <code className="font-mono text-sm font-normal">{n.cidr}</code>

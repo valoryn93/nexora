@@ -12,7 +12,6 @@ from nexora.api.schemas_inventory import (
     AddressIn,
     AddressOut,
     AssetBulkIn,
-    AssetBulkOut,
     AssetCreateIn,
     AssetDetailOut,
     AssetListItem,
@@ -20,6 +19,7 @@ from nexora.api.schemas_inventory import (
     AssetPage,
     AssetRef,
     AssetUpdateIn,
+    BulkOut,
     ChangeEventOut,
     FactIn,
     FactKey,
@@ -98,12 +98,12 @@ async def create_asset(body: AssetCreateIn, principal: AdminPrincipal, db: Db) -
     return await _detail(db, asset)
 
 
-@router.post("/assets/bulk-update", response_model=AssetBulkOut)
-async def bulk_update_assets(body: AssetBulkIn, principal: AdminPrincipal, db: Db) -> AssetBulkOut:
+@router.post("/assets/bulk-update", response_model=BulkOut)
+async def bulk_update_assets(body: AssetBulkIn, principal: AdminPrincipal, db: Db) -> BulkOut:
     updated, unchanged = await assets.bulk_update(
         db, body.ids, body.changes.model_dump(exclude_unset=True), principal.user
     )
-    return AssetBulkOut(updated=updated, unchanged=unchanged)
+    return BulkOut(updated=updated, unchanged=unchanged)
 
 
 @router.get("/assets/{asset_id}", response_model=AssetDetailOut)

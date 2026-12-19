@@ -207,7 +207,7 @@ SSH-Schlüssel und Zwei-Faktor-Geheimnisse nach einer Wiederherstellung unlesbar
 | Logs | `journalctl -u nexora-api -u nexora-worker` |
 | Worker neu starten | `systemctl restart nexora-worker` |
 | Neustart | `systemctl restart nexora-api` |
-| Notfallzugang | `sudo nexora-manage reset-password admin --disable-totp` |
+| Notfallzugang | `sudo nexora-manage reset-password <Benutzername> --disable-totp` (Standard `admin`) |
 
 Konfiguration: `/etc/nexora/nexora.toml` (enthält keine Geheimnisse).
 

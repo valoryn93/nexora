@@ -278,8 +278,8 @@ def facts(items: list[tuple[str, str]]) -> None:
 # ====================================================================== Inhalt
 # Testergebnisse dieses Standes (Läufe vom Erstellungstag, siehe Abschnitt 15)
 RESULTS = {
-    "backend": "487 Tests bestanden, Abdeckung 92 %",
-    "frontend": "106 Tests bestanden",
+    "backend": "490 Tests bestanden, Abdeckung 92 %",
+    "frontend": "109 Tests bestanden",
     "install": "18 Tests bestanden",
     "backup": "24 Tests bestanden",
     "update": "13 Tests bestanden",
@@ -554,9 +554,9 @@ curl -fsSL https://raw.githubusercontent.com/valoryn93/nexora/main/deploy/get-ne
 """)
     p("Bei einem privaten Repository gibt man vorher einen Fine-grained Token (nur dieses "
       "Repository, Contents: Read-only) als `NEXORA_GITHUB_TOKEN` an. Alternativ das Archiv "
-      "`nexora-1.2.2.tar.gz` von Hand kopieren und installieren:")
+      "`nexora-1.2.3.tar.gz` von Hand kopieren und installieren:")
     code("""
-tar -xzf nexora-1.2.2.tar.gz && cd nexora-1.2.2
+tar -xzf nexora-1.2.3.tar.gz && cd nexora-1.2.3
 sha256sum -c SHA256SUMS
 sudo ./install.sh
 """)
@@ -637,7 +637,8 @@ sudo ./update.sh
                               "alle Eigenschaften auf Wunsch), Historie; Knopf „PDF-Bericht“"],
         ["Inventar › Netze", "Netze/VLANs mit Adressbelegung, Standort, Netzart, DNS-Server 1 und 2, "
                              "DNS-Suffix, DHCP-Bereich (Kurzform 192.168.20.10-199) und IPv6-Präfix; "
-                             "Filter nach Standort"],
+                             "Filter nach Standort; Admins markieren mehrere Netze und setzen "
+                             "Standort, Netzart oder DNS-Suffix gemeinsam"],
         ["Inventar › Standorte", "Standorte anlegen; Links zu den Assets, Netzen und Einträgen des "
                                  "Standorts"],
         ["Inventar › Topologie", "Karte im Stil eines Netzwerk-Controllers: Firewall/Router oben, "
@@ -717,7 +718,11 @@ sudo ./update.sh
         "Zwei-Faktor-Anmeldung (TOTP) optional je Benutzer, mit Wiederherstellungscodes.",
         "Sperre nach 10 Fehlversuchen für 15 Minuten; Sitzungen laufen nach 30 Minuten "
         "Inaktivität bzw. 12 Stunden ab und lassen sich einzeln beenden.",
-        "Notfallzugang: `sudo nexora-manage reset-password admin --disable-totp`.",
+        "Admins ändern Anmeldename und Anzeigename eines Benutzers unter Verwaltung › Benutzer "
+        "(„Namen ändern“, auch beim eigenen Konto); bestehende Sitzungen bleiben gültig, die "
+        "Anmeldung gilt danach nur mit dem neuen Namen, das Audit-Log hält alt und neu fest.",
+        "Notfallzugang: `sudo nexora-manage reset-password <Benutzername> --disable-totp` "
+        "(Standard `admin`, nach einer Umbenennung der neue Name).",
     ])
 
     # 14 --------------------------------------------------------------

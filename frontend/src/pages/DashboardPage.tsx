@@ -119,13 +119,6 @@ export default function DashboardPage() {
           <Link to="/system" className="underline">Systemstatus ansehen</Link>
         </Alert>
       )}
-      {summary.data && summary.data.failed_jobs_24h > 0 && (
-        <Alert>
-          <Link to="/jobs?status=failed" className="underline">
-            {summary.data.failed_jobs_24h} Job(s) in den letzten 24 Stunden fehlgeschlagen.
-          </Link>
-        </Alert>
-      )}
       {summary.data && summary.data.pending_candidates > 0 && (
         <Alert kind="info">
           <Link to="/discovery/freigabe" className="underline">

@@ -167,7 +167,7 @@ class AssetBulkIn(Input):
         return self
 
 
-class AssetBulkOut(BaseModel):
+class BulkOut(BaseModel):
     updated: int
     unchanged: int
 
@@ -450,6 +450,32 @@ class NetworkUpdateIn(Input):
         if value is None:
             raise ValueError("darf nicht leer sein")
         return value
+
+
+class NetworkBulkChanges(Input):
+    """Felder, die sich für mehrere Netze gemeinsam setzen lassen; ``null`` leert das Feld."""
+
+    site_id: uuid.UUID | None = None
+    kind: NetworkKind | None = None
+    dns_suffix: Opt253 = None
+
+
+class NetworkBulkIn(Input):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+    changes: NetworkBulkChanges
+
+    @field_validator("ids")
+    @classmethod
+    def _unique_ids(cls, value: list[uuid.UUID]) -> list[uuid.UUID]:
+        if len(set(value)) != len(value):
+            raise ValueError("enthält doppelte Einträge")
+        return value
+
+    @model_validator(mode="after")
+    def _something_to_change(self) -> NetworkBulkIn:
+        if not self.changes.model_fields_set:
+            raise ValueError("changes: mindestens ein Feld angeben")
+        return self
 
 
 class NetworkOut(BaseModel):

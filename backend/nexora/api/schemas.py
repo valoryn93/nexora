@@ -210,6 +210,7 @@ class UserCreateIn(Input):
 
 
 class UserUpdateIn(Input):
+    username: Username | None = None
     display_name: DisplayName | None = None
     role: Role | None = None
     is_active: bool | None = None

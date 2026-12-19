@@ -116,7 +116,7 @@ async def test_os_counts_skip_network_devices(admin: AsyncClient) -> None:
     await _asset(admin, "Drucker", "printer")
     summary = (await admin.get(f"{API}/system/summary")).json()
     assert "Netzwerk-Firmware" not in summary["os_counts"]
-    assert summary["os_counts"] == {"Drucker-Firmware": 1}
+    assert summary["os_counts"] == {}
     items = (await admin.get(f"{API}/assets", params={"asset_type": "switch"})).json()["items"]
     assert items[0]["os"] is None
 

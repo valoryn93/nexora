@@ -86,23 +86,61 @@ function CreateUserForm({ onCreated }: { onCreated: (result: CreatedUser) => voi
   );
 }
 
+function RenameForm({ user, onSave, onCancel }: { user: User; onSave: (changes: { username?: string; display_name?: string }) => Promise<void>; onCancel: () => void }) {
+  const [username, setUsername] = useState(user.username);
+  const [displayName, setDisplayName] = useState(user.display_name);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const changes: { username?: string; display_name?: string } = {};
+    if (username.trim().toLowerCase() !== user.username) changes.username = username.trim();
+    if (displayName.trim() !== user.display_name) changes.display_name = displayName.trim();
+    if (Object.keys(changes).length === 0) {
+      onCancel();
+      return;
+    }
+    await onSave(changes);
+  };
+  return (
+    <form onSubmit={submit} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" aria-label={`Namen von ${user.username} ändern`}>
+      <Field
+        label="Benutzername"
+        required
+        autoCapitalize="none"
+        pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{1,62}"
+        hint="Name für die Anmeldung"
+        value={username}
+        onChange={(e) => setUsername(e.target.value)}
+      />
+      <Field label="Anzeigename" required maxLength={100} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+      <div className="flex gap-2">
+        <Button type="submit">Speichern</Button>
+        <Button variant="secondary" onClick={onCancel}>Abbrechen</Button>
+      </div>
+    </form>
+  );
+}
+
 function UserRow({ user, self, onSecret }: { user: User; self: boolean; onSecret: (text: string, value: string) => void }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const { refresh: refreshMe } = useAuth();
   const refresh = () => queryClient.invalidateQueries({ queryKey: USERS_KEY });
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: () => Promise<void>): Promise<boolean> => {
     setError(null);
     try {
       await action();
       await refresh();
+      return true;
     } catch (err) {
       setError(errorMessage(err));
       await refresh();
+      return false;
     }
   };
 
-  const patch = (changes: Partial<Pick<User, "role" | "is_active" | "can_reveal_secrets">>) =>
+  const patch = (changes: Partial<Pick<User, "role" | "is_active" | "can_reveal_secrets" | "username" | "display_name">>) =>
     run(async () => {
       await api.patch(`/users/${user.id}`, changes, { headers: { "If-Match": `"${user.version}"` } });
     });
@@ -126,7 +164,25 @@ function UserRow({ user, self, onSecret }: { user: User; self: boolean; onSecret
         </div>
       </div>
       {error && <Alert>{error}</Alert>}
+      {renaming && (
+        <RenameForm
+          user={user}
+          onCancel={() => setRenaming(false)}
+          onSave={async (changes) => {
+            // Bei einem Fehler (z. B. Name vergeben) bleibt das Formular offen.
+            if (await patch(changes)) {
+              if (self) await refreshMe();
+              setRenaming(false);
+            }
+          }}
+        />
+      )}
       <div className="flex flex-wrap gap-2">
+        {!renaming && (
+          <Button variant="secondary" onClick={() => { setError(null); setRenaming(true); }}>
+            Namen ändern
+          </Button>
+        )}
         <Button
           variant="secondary"
           onClick={() => patch({ role: user.role === "admin" ? "readonly" : "admin" })}

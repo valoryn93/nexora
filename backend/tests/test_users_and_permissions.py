@@ -267,6 +267,44 @@ async def test_patch_requires_matching_version(app: FastAPI, client: AsyncClient
     assert stale.status_code == 412
 
 
+async def test_admin_can_rename_username(app: FastAPI, client: AsyncClient) -> None:
+    admin_id = await make_user(app, "admin", Role.ADMIN)
+    await make_user(app, "bert", Role.READONLY)
+    await logged_in(client, "admin")
+    url = f"/api/v1/users/{admin_id}"
+
+    renamed = await client.patch(
+        url, json={"username": " Chef "}, headers={**csrf(client), "If-Match": '"1"'}
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["username"] == "chef" and renamed.json()["version"] == 2
+    # Die laufende Sitzung bleibt gültig; der neue Name steht in /auth/me
+    assert (await client.get("/api/v1/auth/me")).json()["username"] == "chef"
+
+    # Vergebener Name und ungültige Namen werden abgelehnt, nichts ändert sich
+    taken = await client.patch(
+        url, json={"username": "bert"}, headers={**csrf(client), "If-Match": '"2"'}
+    )
+    assert taken.status_code == 409
+    invalid = await client.patch(
+        url, json={"username": "-x"}, headers={**csrf(client), "If-Match": '"2"'}
+    )
+    assert invalid.status_code == 422
+    assert (await client.get(url)).json()["username"] == "chef"
+
+    # Anmeldung mit dem alten Namen scheitert, mit dem neuen klappt sie
+    await client.post("/api/v1/auth/logout", headers=csrf(client))
+    assert (await login(client, "admin", PASSWORD)).status_code == 401
+    assert (await login(client, "chef", PASSWORD)).status_code == 200
+
+    # Das Audit-Log hält Alt und Neu fest
+    audit = (await client.get("/api/v1/audit", params={"action": "user.updated"})).json()
+    assert any(
+        e["details"].get("changes", {}).get("username") == {"old": "admin", "new": "chef"}
+        for e in audit["items"]
+    )
+
+
 async def test_login_does_not_change_version(app: FastAPI, client: AsyncClient) -> None:
     await _admin(app, client)
     target = await make_user(app, "bert", Role.READONLY)

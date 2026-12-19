@@ -11,7 +11,9 @@ from sqlalchemy import select
 from nexora.api.deps import AdminPrincipal, Db, UserPrincipal, parse_if_match
 from nexora.api.schemas_inventory import (
     AssetRef,
+    BulkOut,
     NetworkAddressOut,
+    NetworkBulkIn,
     NetworkDetailOut,
     NetworkIn,
     NetworkOut,
@@ -39,6 +41,14 @@ async def list_networks(_: UserPrincipal, db: Db) -> list[NetworkOut]:
 async def create_network(body: NetworkIn, principal: AdminPrincipal, db: Db) -> NetworkOut:
     network = await networks.create_network(db, body.model_dump(), principal.user)
     return await _out(db, network.id)
+
+
+@router.post("/bulk-update", response_model=BulkOut)
+async def bulk_update_networks(body: NetworkBulkIn, principal: AdminPrincipal, db: Db) -> BulkOut:
+    updated, unchanged = await networks.bulk_update(
+        db, body.ids, body.changes.model_dump(exclude_unset=True), principal.user
+    )
+    return BulkOut(updated=updated, unchanged=unchanged)
 
 
 @router.get("/{network_id}", response_model=NetworkDetailOut)
