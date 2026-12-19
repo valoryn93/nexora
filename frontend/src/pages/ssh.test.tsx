@@ -57,7 +57,7 @@ describe("SSH-Seite", () => {
       "GET /auth/me": { status: 200, body: ADMIN },
       "GET /ssh/identity": () => ({ status: 200, body: created ? identity : null }),
       "POST /ssh/identity": () => { created = true; return { status: 200, body: identity }; },
-      "GET /ssh/setup": () => ({ status: 200, body: { source: created ? "192.168.10.30" : null, default_source: "192.168.10.30", script: created ? "#!/bin/sh\nSOURCE='192.168.10.30'\n" : null, helper: "" } }),
+      "GET /ssh/setup": () => ({ status: 200, body: { source: created ? "192.168.10.30" : null, default_source: "192.168.10.30", script: created ? "#!/bin/sh\nSOURCE='192.168.10.30'\n" : null, helper: "", token: created ? "a".repeat(64) : null, script_sha256: created ? "b".repeat(64) : null } }),
       "GET /ssh/settings": { status: 200, body: { interval_minutes: 60, last_enqueued_at: null } },
       "GET /ssh/targets": { status: 200, body: [] },
     });
@@ -68,6 +68,14 @@ describe("SSH-Seite", () => {
     expect(calls.some((c) => c.method === "POST" && c.path === "/ssh/identity")).toBe(true);
     expect(await screen.findByRole("button", { name: "Skript herunterladen" })).toBeInTheDocument();
     expect(screen.getByText(/Vom Installer: 192.168.10.30/)).toBeInTheDocument();
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const command = screen.getByLabelText("Befehl für das Zielsystem");
+    expect(command.textContent).toContain(`/api/v1/ssh/setup.sh?source=192.168.10.30&token=${"a".repeat(64)}`);
+    expect(command.textContent).toContain(`echo '${"b".repeat(64)}  '"$f" | sha256sum -c - && sh "$f"`);
+    await user.click(screen.getByRole("button", { name: "Befehl kopieren" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(command.textContent));
   });
 
   it("schaltet mehrere Ziele ein und bestätigt Hostkeys gesammelt", async () => {

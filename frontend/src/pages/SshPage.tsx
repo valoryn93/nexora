@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { api, errorMessage } from "../api/client";
 import { ASSET_TYPE_LABEL } from "../api/inventory";
-import { SSH_STATUS_LABEL, sshTone, type Identity, type Setup, type SshSettings, type Target } from "../api/ssh";
+import { SSH_STATUS_LABEL, setupCommand, sshTone, type Identity, type Setup, type SshSettings, type Target } from "../api/ssh";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, Badge, Button, Card, DetailRow, Field, formatDateTime } from "../components/ui";
 import { confirmDialog } from "../components/confirm";
@@ -62,14 +62,22 @@ function SetupCard() {
     queryFn: () => api.get<Setup>("/ssh/setup", { query: { source: query ?? undefined } }),
   });
   const s = setup.data;
+  const command = s ? setupCommand(window.location.origin, s) : null;
+  const [copied, setCopied] = useState(false);
+  const copyCommand = async () => {
+    if (!command) return;
+    await navigator.clipboard?.writeText(command);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 3000);
+  };
   return (
     <Card title="Setup-Skript für Zielsysteme">
       <div className="flex flex-col gap-3 text-sm">
         <p>
-          Auf jedem Zielsystem einmal als root ausführen, z. B. <code>sh nexora-setup.sh</code>. Es legt das Konto nexora-ro an
-          (Anmeldung nur mit dem Schlüssel von Nexora und nur von der angegebenen Adresse), installiert den nur lesenden
-          nexora-helper und erlaubt per sudo ausschließlich <code>nexora-helper inventory</code>. Entfernen mit
-          <code> --remove</code>.
+          Auf jedem Zielsystem einmal den Befehl unten als root ausführen. Das Skript fragt vorher nach (Ja/Nein), installiert
+          sudo, falls es fehlt, legt das Konto nexora-ro an (Anmeldung nur mit dem Schlüssel von Nexora und nur von der
+          angegebenen Adresse), installiert den nur lesenden nexora-helper und erlaubt per sudo ausschließlich
+          <code> nexora-helper inventory</code>.
         </p>
         <form
           className="flex flex-wrap items-end gap-2"
@@ -91,8 +99,25 @@ function SetupCard() {
         {s?.script && (
           <>
             <p>Gilt für Zugriffe von <span className="font-mono">{s.source}</span>.</p>
+            {command && (
+              <div className="flex flex-col gap-2">
+                <p className="font-medium">Befehl für das Zielsystem (als root)</p>
+                <pre
+                  aria-label="Befehl für das Zielsystem"
+                  className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-slate-100 p-2 font-mono text-xs select-all dark:bg-slate-900"
+                >{command}</pre>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button onClick={copyCommand}>{copied ? "Kopiert ✓" : "Befehl kopieren"}</Button>
+                  <span className="text-xs text-slate-600 dark:text-slate-400">
+                    Braucht curl auf dem Zielsystem (apt-get install curl). Der Befehl prüft das Skript vor dem Start
+                    mit dem SHA-256-Wert; das Zertifikat von Nexora wird nicht geprüft (<code>curl -k</code>). Zum
+                    Entfernen das Skript herunterladen und mit <code>--remove</code> ausführen.
+                  </span>
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => download("nexora-setup.sh", s.script ?? "")}>Skript herunterladen</Button>
+              <Button variant="secondary" onClick={() => download("nexora-setup.sh", s.script ?? "")}>Skript herunterladen</Button>
               <Button variant="secondary" onClick={() => void navigator.clipboard?.writeText(s.script ?? "")}>In Zwischenablage kopieren</Button>
             </div>
             <details>

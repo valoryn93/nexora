@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import ipaddress
 import re
 import uuid
@@ -134,6 +135,15 @@ def setup_script(identity: SshIdentity, source: str) -> str:
         .replace("__PUBKEY__", public)
         .replace("__HELPER__", helper_script().rstrip("\n"))
     )
+
+
+def setup_token(store: SecretStore, identity: SshIdentity, source: str) -> str:
+    """Token für den Abruf des Setup-Skripts; gilt nur für diesen Schlüssel und diese Adresse."""
+    return store.token("ssh-setup", f"{identity.fingerprint}\0{validate_source(source)}")
+
+
+def setup_token_valid(store: SecretStore, identity: SshIdentity, source: str, token: str) -> bool:
+    return hmac.compare_digest(setup_token(store, identity, source), token)
 
 
 # ------------------------------------------------------------------ Ziele

@@ -467,6 +467,65 @@ async def test_job_api(app: FastAPI, client: AsyncClient, worker: Worker) -> Non
     assert audit["items"]
 
 
+async def test_failed_jobs_can_be_listed_and_deleted(app: FastAPI, client: AsyncClient) -> None:
+    from nexora.db.models import Role
+
+    await make_user(app, "admin")
+    await make_user(app, "leser", Role.READONLY)
+    async with app.state.session_factory() as db:
+        jobs = [
+            Job(
+                kind="test.once",
+                idempotent=False,
+                status=JobStatus.FAILED,
+                finished_at=text("now()"),
+            ),
+            Job(
+                kind="test.once",
+                idempotent=False,
+                status=JobStatus.INTERRUPTED,
+                finished_at=text("now()"),
+            ),
+            Job(
+                kind="test.once",
+                idempotent=False,
+                status=JobStatus.FAILED,
+                finished_at=text("now() - interval '3 days'"),
+            ),
+            Job(kind="test.once", idempotent=False, status=JobStatus.QUEUED),
+        ]
+        db.add_all(jobs)
+        await db.commit()
+        failed, interrupted, old, queued = (j.id for j in jobs)
+
+    await logged_in(client, "leser")
+    listed = await client.get("/api/v1/jobs/recent-failures")
+    assert {j["id"] for j in listed.json()} == {str(failed), str(interrupted)}
+    assert (await client.delete(f"/api/v1/jobs/{failed}", headers=csrf(client))).status_code == 403
+    assert (
+        await client.post("/api/v1/jobs/recent-failures/clear", headers=csrf(client))
+    ).status_code == 403
+    await client.post("/api/v1/auth/logout", headers=csrf(client))
+
+    await logged_in(client, "admin")
+    assert (await client.delete(f"/api/v1/jobs/{queued}", headers=csrf(client))).status_code == 409
+    assert (await client.delete(f"/api/v1/jobs/{failed}", headers=csrf(client))).status_code == 204
+    assert (await client.delete(f"/api/v1/jobs/{failed}", headers=csrf(client))).status_code == 404
+    left = await client.get("/api/v1/jobs/recent-failures")
+    assert [j["id"] for j in left.json()] == [str(interrupted)]
+
+    cleared = await client.post("/api/v1/jobs/recent-failures/clear", headers=csrf(client))
+    assert cleared.json() == {"deleted": 1}
+    assert (await client.get("/api/v1/jobs/recent-failures")).json() == []
+    # ältere Jobs bleiben, der wartende ebenfalls
+    assert (await client.get(f"/api/v1/jobs/{old}")).status_code == 200
+    assert (await client.get(f"/api/v1/jobs/{queued}")).status_code == 200
+    summary = (await client.get("/api/v1/system/summary")).json()
+    assert summary["failed_jobs_24h"] == 0
+    audit = (await client.get("/api/v1/audit", params={"action": "job.cleared"})).json()
+    assert audit["items"]
+
+
 async def test_job_list_pagination(app: FastAPI, client: AsyncClient) -> None:
     await make_user(app, "admin")
     await logged_in(client, "admin")

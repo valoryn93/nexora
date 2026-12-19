@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import datetime
 from typing import Annotated
@@ -13,7 +14,7 @@ from nexora.api.deps import AdminPrincipal, Client, Db, UserPrincipal, parse_if_
 from nexora.api.schemas import Input
 from nexora.api.schemas_inventory import AssetRef
 from nexora.core.config import Settings
-from nexora.core.errors import ValidationFailed
+from nexora.core.errors import NotFoundError, ValidationFailed
 from nexora.db.models import Asset, AssetPackage, SshTarget
 from nexora.services import ssh
 from nexora.services.secrets import SecretStore
@@ -40,6 +41,9 @@ class SetupOut(BaseModel):
     default_source: str | None
     script: str | None
     helper: str
+    # Für den Ein-Befehl-Aufruf auf dem Zielsystem (Abruf ohne Anmeldung, nur mit Token).
+    token: str | None = None
+    script_sha256: str | None = None
 
 
 class TargetOut(BaseModel):
@@ -194,6 +198,37 @@ async def setup(
         default_source=default,
         script=script,
         helper=ssh.helper_script(),
+        token=(ssh.setup_token(_store(request), identity, chosen) if identity and chosen else None),
+        script_sha256=(hashlib.sha256(script.encode()).hexdigest() if script is not None else None),
+    )
+
+
+@router.get("/ssh/setup.sh", response_class=Response)
+async def setup_download(
+    db: Db,
+    request: Request,
+    source: Annotated[str, Query(max_length=50)],
+    token: Annotated[str, Query(min_length=64, max_length=64)],
+) -> Response:
+    """Setup-Skript für den Ein-Befehl-Aufruf auf einem Zielsystem.
+
+    Ohne Anmeldung erreichbar, aber nur mit einem Token, das aus dem Schlüssel und der
+    Quelladresse abgeleitet ist. Das Skript enthält nur den öffentlichen Schlüssel.
+    Die Integrität prüft das Zielsystem über den im Befehl angegebenen SHA-256-Wert.
+    """
+    identity = await ssh.get_identity(db)
+    try:
+        valid = identity is not None and ssh.setup_token_valid(
+            _store(request), identity, source, token
+        )
+    except ValidationFailed:
+        valid = False
+    if identity is None or not valid:
+        raise NotFoundError("Nicht gefunden.")
+    return Response(
+        content=ssh.setup_script(identity, source),
+        media_type="text/x-shellscript; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
     )
 
 

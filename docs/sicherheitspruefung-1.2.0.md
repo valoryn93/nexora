@@ -58,8 +58,10 @@ Neue Angriffsflächen seit 1.1.0:
    Liste, URL nur http/https/ssh ohne Passwort, Verweise müssen existieren).
 6. **XSS** (ASVS V5.3): mittel, geprüft. Markdown wird wie bisher ohne HTML gerendert,
    Links nur http(s)/mailto; URL-Felder werden nur bei http(s) als Link ausgegeben. Der
-   QR-Code ist ein von segno erzeugtes SVG und wird als `<img>` (Blob-URL) eingebunden,
-   nicht inline. Die CSP (`img-src 'self' data: blob:`) bleibt unverändert.
+   QR-Code ist ein von segno erzeugtes SVG und wird als `<img>` eingebunden, nicht
+   inline. Berichtigung (1.2.4): Die CSP lautet `img-src 'self' data:` und erlaubt kein
+   `blob:`; die ursprünglich genutzte Blob-URL wurde daher blockiert. Das Bild wird seit
+   1.2.4 als data:-Adresse eingebunden, die CSP bleibt unverändert.
 7. **Injection in der Suche** (ASVS V5.3.4): mittel, geprüft. Suche über
    `jsonb_path_query_array(values, '$.*')` mit gebundenem ILIKE-Muster; Platzhalter des
    Benutzers werden maskiert. Feldschlüssel und Geheimnisse sind nicht durchsuchbar

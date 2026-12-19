@@ -2,6 +2,14 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
+Version 1.2.4 – 19.12.2026
+- Added: Setup für Zielsysteme mit einem Befehl: Unter SSH steht ein fertiger Befehl, den man als root auf dem Zielsystem einfügt. Er lädt das Skript von Nexora (Abruf nur mit einem Token, das aus Schlüssel und Quelladresse abgeleitet ist und beim Schlüsselwechsel verfällt), prüft es gegen den im Befehl stehenden SHA-256-Wert und startet es. API GET /ssh/setup.sh.
+- Added: Das Setup-Skript zeigt vorab, was es einrichtet, und fragt mit Ja/Nein nach (Option --yes überspringt die Frage, ohne Terminal wird sonst nichts ausgeführt). Fehlt sudo, wird es mit apt-get installiert; das Skript weist vorher darauf hin.
+- Added: Fehlgeschlagene und unterbrochene Jobs der letzten 24 Stunden erscheinen wieder in der Übersicht, jetzt mit Liste. Admins löschen Meldungen einzeln oder gesammelt (samt Protokoll, im Audit-Log). API GET /jobs/recent-failures, DELETE /jobs/{id}, POST /jobs/recent-failures/clear.
+- Added: Passwörter und weitere Geheimnisse (Zugänge, Einträge) lassen sich mit dem Recht „Passwörter abrufen“ im Klartext anzeigen („Anzeigen“); der Wert verschwindet nach 30 Sekunden, beim Verlassen der Seite und über „Verbergen“. Jeder Abruf steht im Audit-Log.
+- Added: Der WLAN-QR-Code lässt sich als SVG oder PNG herunterladen.
+- Fixed: Der WLAN-QR-Code wurde nicht angezeigt, weil die Content-Security-Policy keine blob:-Adressen für Bilder erlaubt. Das Bild wird jetzt als data:-Adresse eingebunden; die CSP bleibt unverändert.
+
 Version 1.2.3 – 19.12.2026
 - Added: Sammeländerung auch in der Netzliste (nur Admins): Netze markieren und Standort, Netzart oder DNS-Suffix gemeinsam setzen oder leeren; ganz oder gar nicht, jede Änderung steht einzeln in der Historie. API POST /networks/bulk-update.
 - Added: Benutzername (Anmeldename) und Anzeigename lassen sich unter Verwaltung › Benutzer ändern („Namen ändern“), auch beim Administrator und beim eigenen Konto. Ein vergebener Name wird abgelehnt, laufende Sitzungen bleiben gültig, das Audit-Log hält alten und neuen Namen fest.

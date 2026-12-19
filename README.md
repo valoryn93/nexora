@@ -84,12 +84,16 @@ und bestätigen.
 ## SSH-Discovery einrichten (Debian-Systeme)
 
 1. Unter **SSH** den Schlüssel von Nexora erzeugen.
-2. Das **Setup-Skript** herunterladen und auf jedem Zielsystem einmal als root
-   ausführen (`sh nexora-setup.sh`). Es legt das Konto `nexora-ro` an, das sich
-   nur mit dem Schlüssel von Nexora und nur von dessen Adresse anmelden darf,
-   installiert `/usr/local/sbin/nexora-helper` und erlaubt per sudo nur
-   `nexora-helper inventory`. Für Ports mit Prozessen und Docker-Daten muss
-   `sudo` installiert sein. Entfernen: `sh nexora-setup.sh --remove`.
+2. Den **Befehl für das Zielsystem** (unter SSH, „Befehl kopieren“) auf jedem Zielsystem
+   als root einfügen. Er lädt das Setup-Skript von Nexora, prüft es gegen den im Befehl
+   stehenden SHA-256-Wert (das Zertifikat der internen CA wird dafür nicht geprüft,
+   `curl -k`) und startet es. Das Skript zeigt, was es einrichtet, und fragt mit Ja/Nein
+   nach. Es legt das Konto `nexora-ro` an, das sich nur mit dem Schlüssel von Nexora und
+   nur von dessen Adresse anmelden darf, installiert `/usr/local/sbin/nexora-helper` und
+   erlaubt per sudo nur `nexora-helper inventory`. Fehlt `sudo`, installiert es das Skript
+   mit apt-get (für Ports mit Prozessen und Docker-Daten nötig). Das Zielsystem braucht
+   `curl`. Alternativ das Skript herunterladen und mit `sh nexora-setup.sh` (`--yes` ohne
+   Rückfrage) ausführen; entfernen: `sh nexora-setup.sh --remove`.
 3. Unter **SSH → Ziele** die Systeme auswählen und einschalten. Adresse ist die
    primäre IP; abweichend lässt sie sich am Asset im Reiter „System“ setzen.
 4. **Abfragen**: Beim ersten Kontakt zeigt Nexora den Hostkey. Mit der Ausgabe

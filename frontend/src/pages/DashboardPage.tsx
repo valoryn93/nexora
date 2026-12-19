@@ -1,14 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router";
-import { api } from "../api/client";
-import { ASSET_TYPE_LABEL, type AssetType, type Summary } from "../api/inventory";
+import { api, errorMessage } from "../api/client";
+import { ASSET_TYPE_LABEL, JOB_STATUS_LABEL, type AssetType, type Job, type Summary } from "../api/inventory";
 import PieChart, { STATUS_TONE, type Slice } from "../components/PieChart";
 import { HEALTH_LABEL, type Health } from "../components/StatusDot";
 import { useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import type { HomelabWarning } from "../api/docs";
 import { PinnedCard } from "./KnowledgePages";
-import { Alert, Badge, Button, Card } from "../components/ui";
+import { Alert, Badge, Button, Card, formatDateTime } from "../components/ui";
+import { confirmDialog } from "../components/confirm";
 
 function Tile({ label, value, to }: { label: string; value: number | string; to?: string }) {
   const body = (
@@ -19,6 +20,70 @@ function Tile({ label, value, to }: { label: string; value: number | string; to?
   );
   const cls = "rounded-xl border border-slate-200 p-4 dark:border-slate-800";
   return to ? <Link to={to} className={`${cls} hover:bg-slate-50 dark:hover:bg-slate-900`}>{body}</Link> : <div className={cls}>{body}</div>;
+}
+
+/** Fehlgeschlagene und unterbrochene Jobs der letzten 24 Stunden; Meldungen lassen sich löschen. */
+function FailedJobs({ admin }: { admin: boolean }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const failures = useQuery({ queryKey: ["jobs", "recent-failures"], queryFn: () => api.get<Job[]>("/jobs/recent-failures") });
+  const items = failures.data ?? [];
+  if (items.length === 0 && !error) return null;
+  const refresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+    await queryClient.invalidateQueries({ queryKey: ["system"] });
+  };
+  const run = async (action: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await action();
+      await refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+  return (
+    <section aria-label="Fehlgeschlagene Jobs" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-100">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-medium">Fehlgeschlagene Jobs (letzte 24 Stunden)</h2>
+        {admin && items.length > 1 && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={async () => {
+              if (!(await confirmDialog({ title: "Alle Meldungen löschen?", message: `${items.length} fehlgeschlagene Jobs werden samt Protokoll gelöscht.`, confirmLabel: "Löschen", danger: true }))) return;
+              await run(() => api.post("/jobs/recent-failures/clear"));
+            }}
+          >
+            Alle löschen
+          </Button>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-2">{error}</p>}
+      <ul className="mt-2 flex flex-col gap-2">
+        {items.map((j) => (
+          <li key={j.id} className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <Link to={`/jobs/${j.id}`} className="font-medium underline">{j.label}</Link>
+              <span className="ml-2 text-xs">
+                {JOB_STATUS_LABEL[j.status]} · {formatDateTime(j.finished_at)}
+              </span>
+            </span>
+            {admin && (
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label={`Meldung zu ${j.label} löschen`}
+                onClick={() => run(() => api.delete(`/jobs/${j.id}`))}
+              >
+                Löschen
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 const SETUP_HIDDEN = "nexora.setup-hidden";
@@ -119,6 +184,7 @@ export default function DashboardPage() {
           <Link to="/system" className="underline">Systemstatus ansehen</Link>
         </Alert>
       )}
+      <FailedJobs admin={me?.role === "admin"} />
       {summary.data && summary.data.pending_candidates > 0 && (
         <Alert kind="info">
           <Link to="/discovery/freigabe" className="underline">

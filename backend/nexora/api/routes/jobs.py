@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
-from sqlalchemy import and_, or_, select
+from fastapi import APIRouter, Query, Response, status
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 
 from nexora.api.deps import AdminPrincipal, Client, Db, UserPrincipal
 from nexora.api.schemas_inventory import (
+    DeletedOut,
     JobCreateIn,
     JobDetailOut,
     JobKindOut,
@@ -20,12 +21,16 @@ from nexora.api.schemas_inventory import (
 )
 from nexora.core.errors import ConflictError, ValidationFailed
 from nexora.db.models import Job, JobStatus
+from nexora.db.models.jobs import ACTIVE_STATUSES
 from nexora.jobs import queue, registry
 from nexora.services import audit
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 _RETRYABLE = (JobStatus.FAILED, JobStatus.INTERRUPTED, JobStatus.CANCELLED)
+_FAILED = (JobStatus.FAILED, JobStatus.INTERRUPTED)
+_RECENT = timedelta(days=1)
+_RECENT_LIMIT = 20
 
 
 def job_out(job: Job) -> JobOut:
@@ -51,6 +56,42 @@ async def job_kinds(_: UserPrincipal) -> list[JobKindOut]:
         JobKindOut(kind=s.kind, label=s.label, idempotent=s.idempotent, manual=s.manual)
         for s in registry.all_specs()
     ]
+
+
+def _recent_failures() -> ColumnElement[bool]:
+    return and_(Job.status.in_(_FAILED), Job.finished_at > func.now() - _RECENT)
+
+
+@router.get("/recent-failures", response_model=list[JobOut])
+async def recent_failures(_: UserPrincipal, db: Db) -> list[JobOut]:
+    """Fehlgeschlagene und unterbrochene Jobs der letzten 24 Stunden (für die Übersicht)."""
+    rows = (
+        await db.execute(
+            select(Job)
+            .where(_recent_failures())
+            .order_by(Job.finished_at.desc(), Job.id.desc())
+            .limit(_RECENT_LIMIT)
+        )
+    ).scalars()
+    return [job_out(j) for j in rows]
+
+
+@router.post("/recent-failures/clear", response_model=DeletedOut)
+async def clear_recent_failures(principal: AdminPrincipal, db: Db, client: Client) -> DeletedOut:
+    """Löscht alle Meldungen aus „recent-failures“ samt Protokoll."""
+    found = await db.execute(select(Job.id).where(_recent_failures()).with_for_update())
+    ids = list(found.scalars())
+    if ids:
+        await db.execute(delete(Job).where(Job.id.in_(ids)))
+        await audit.record(
+            db,
+            "job.cleared",
+            actor=principal.user,
+            object_type="job",
+            ip=client.ip,
+            details={"count": len(ids)},
+        )
+    return DeletedOut(deleted=len(ids))
 
 
 @router.get("", response_model=JobPage)
@@ -136,6 +177,27 @@ async def cancel_job(
         details={"kind": job.kind},
     )
     return job_out(job)
+
+
+@router.delete("/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_job(
+    job_id: uuid.UUID, principal: AdminPrincipal, db: Db, client: Client
+) -> Response:
+    """Löscht einen beendeten Job samt Protokoll (laufende und wartende nicht)."""
+    job = await queue.get_job(db, job_id)
+    if job.status in ACTIVE_STATUSES:
+        raise ConflictError("Wartende und laufende Jobs lassen sich nicht löschen.")
+    await audit.record(
+        db,
+        "job.deleted",
+        actor=principal.user,
+        object_type="job",
+        object_id=job.id,
+        ip=client.ip,
+        details={"kind": job.kind, "status": job.status.value},
+    )
+    await db.delete(job)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{job_id}/retry", response_model=JobOut, status_code=status.HTTP_201_CREATED)

@@ -1,6 +1,6 @@
 /** Standorte, Dokumentation (Einträge nach Vorlagen) und Vorlagen-Verwaltung. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, csrfHeader, errorMessage } from "../api/client";
 import { safeHref, type AccessEntry } from "../api/docs";
@@ -307,7 +307,44 @@ function FieldValue({ field, record }: { field: FieldDef; record: DocRecord }) {
   return <span className="whitespace-pre-wrap">{formatValue(field, value, record.links)}</span>;
 }
 
-function WifiQr({ recordId }: { recordId: string }) {
+function fileSafe(name: string): string {
+  return name.replace(/[^\p{L}\p{N} ._-]/gu, "").trim().slice(0, 60) || "WLAN";
+}
+
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+/** SVG-Text → PNG (1024 px, weißer Rand), im Browser über ein Canvas gerendert. */
+async function svgToPng(svg: string): Promise<Blob> {
+  const image = new Image();
+  const loaded = new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error("Der QR-Code ließ sich nicht in ein PNG umwandeln."));
+  });
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await loaded;
+  const size = 1024;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Der Browser kann kein PNG erzeugen.");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, size, size);
+  context.imageSmoothingEnabled = false;
+  context.drawImage(image, 0, 0, size, size);
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG konnte nicht erzeugt werden."))), "image/png"),
+  );
+}
+
+function WifiQr({ recordId, name }: { recordId: string; name: string }) {
   const [svg, setSvg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const show = async () => {
@@ -322,19 +359,45 @@ function WifiQr({ recordId }: { recordId: string }) {
         const problem = (await response.json().catch(() => null)) as { detail?: string; title?: string } | null;
         throw new Error(problem?.detail ?? problem?.title ?? `Fehler (HTTP ${response.status})`);
       }
-      const blob = await response.blob();
-      setSvg(URL.createObjectURL(blob));
+      setSvg(await response.text());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unbekannter Fehler.");
     }
   };
-  useEffect(() => () => { if (svg) URL.revokeObjectURL(svg); }, [svg]);
   return (
     <div className="flex flex-col gap-2">
       {svg ? (
         <>
-          <img src={svg} alt="QR-Code zum Verbinden mit dem WLAN" className="h-56 w-56 rounded bg-white p-2" />
-          <Button variant="secondary" size="sm" className="self-start" onClick={() => setSvg(null)}>QR-Code ausblenden</Button>
+          {/* data:-URL statt blob:, weil die CSP (img-src 'self' data:) blob: nicht erlaubt */}
+          <img
+            src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
+            alt="QR-Code zum Verbinden mit dem WLAN"
+            className="h-56 w-56 rounded bg-white p-2"
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => saveBlob(new Blob([svg], { type: "image/svg+xml" }), `WLAN-QR ${fileSafe(name)}.svg`)}
+            >
+              Als SVG herunterladen
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={async () => {
+                setError(null);
+                try {
+                  saveBlob(await svgToPng(svg), `WLAN-QR ${fileSafe(name)}.png`);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Unbekannter Fehler.");
+                }
+              }}
+            >
+              Als PNG herunterladen
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setSvg(null)}>QR-Code ausblenden</Button>
+          </div>
         </>
       ) : (
         <Button variant="secondary" className="self-start" onClick={show}>QR-Code zum Verbinden anzeigen</Button>
@@ -426,7 +489,7 @@ export function RecordPage() {
         </dl>
       </Card>
       {r.template.key === "wlan" && canReveal && r.secrets_set.includes("kennwort") && (
-        <Card title="Gäste verbinden"><WifiQr recordId={r.id} /></Card>
+        <Card title="Gäste verbinden"><WifiQr recordId={r.id} name={r.title} /></Card>
       )}
     </>
   );

@@ -152,6 +152,44 @@ async def test_identity_and_setup_script(admin: AsyncClient, app: FastAPI) -> No
         assert sorted(events) == ["ssh.key_created", "ssh.key_rotated"]
 
 
+async def test_setup_script_one_command_download(admin: AsyncClient, app: FastAPI) -> None:
+    import hashlib
+
+    assert (await admin.get(f"{API}/ssh/setup")).json()["token"] is None
+    await _post(admin, "/ssh/identity", {})
+    setup = (await admin.get(f"{API}/ssh/setup")).json()
+    token, digest = setup["token"], setup["script_sha256"]
+    assert len(token) == 64 and digest == hashlib.sha256(setup["script"].encode()).hexdigest()
+
+    # Abruf ohne Anmeldung, nur mit dem Token
+    anonymous = AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="https://testserver"
+    )
+    url = f"{API}/ssh/setup.sh"
+    ok = await anonymous.get(url, params={"source": setup["source"], "token": token})
+    assert ok.status_code == 200 and ok.text == setup["script"]
+    assert ok.headers["cache-control"] == "no-store"
+    assert hashlib.sha256(ok.content).hexdigest() == digest
+
+    # falsches Token, andere Adresse, ungültige Adresse, kein Token
+    assert (
+        await anonymous.get(url, params={"source": setup["source"], "token": "0" * 64})
+    ).status_code == 404
+    assert (
+        await anonymous.get(url, params={"source": "192.168.10.99", "token": token})
+    ).status_code == 404
+    assert (
+        await anonymous.get(url, params={"source": "x'; id", "token": token})
+    ).status_code == 404
+    assert (await anonymous.get(url, params={"source": setup["source"]})).status_code == 422
+
+    # nach dem Schlüsselwechsel ist das alte Token wertlos
+    await _post(admin, "/ssh/identity", {"rotate": True})
+    stale = await anonymous.get(url, params={"source": setup["source"], "token": token})
+    assert stale.status_code == 404
+    await anonymous.aclose()
+
+
 async def test_full_ssh_flow(
     admin: AsyncClient, app: FastAPI, worker: Worker, sshd: FakeSshServer
 ) -> None:

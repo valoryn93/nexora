@@ -22,6 +22,8 @@ export type Setup = {
   default_source: string | null;
   script: string | null;
   helper: string;
+  token?: string | null;
+  script_sha256?: string | null;
 };
 
 export type Target = {
@@ -62,3 +64,15 @@ export type Container = {
   compose_project: string | null;
   compose_service: string | null;
 };
+
+/** Ein Befehl für das Zielsystem (als root): lädt das Skript, prüft den SHA-256-Wert und startet es.
+ *  `-k` ist hier vertretbar, weil die Integrität über den im Befehl stehenden Hash geprüft wird
+ *  (das Zielsystem kennt die interne CA von Nexora nicht). */
+export function setupCommand(origin: string, setup: Setup): string | null {
+  if (!setup.script || !setup.token || !setup.script_sha256 || !setup.source) return null;
+  const url = `${origin}/api/v1/ssh/setup.sh?source=${encodeURIComponent(setup.source)}&token=${setup.token}`;
+  return (
+    `f=$(mktemp) && curl -fsSk -o "$f" '${url}' && ` +
+    `echo '${setup.script_sha256}  '"$f" | sha256sum -c - && sh "$f"; rm -f "$f"`
+  );
+}

@@ -113,6 +113,70 @@ describe("Dokumentation", () => {
     expect(screen.queryByText("geheim")).not.toBeInTheDocument();
   });
 
+  it("zeigt ein Geheimnis auf Wunsch im Klartext und blendet es wieder aus", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: { ...READER, can_reveal_secrets: true } },
+      "GET /doc-templates": { status: 200, body: [wlan] },
+      "GET /doc-records/r1": { status: 200, body: record },
+      "POST /doc-records/r1/secrets/kennwort/reveal": { status: 200, body: { value: "geheim-123" } },
+    });
+    const user = userEvent.setup();
+    renderAt("/doku/r1");
+    expect(screen.queryByText("geheim-123")).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Kennwort anzeigen" }));
+    expect(await screen.findByLabelText("Kennwort im Klartext")).toHaveTextContent("geheim-123");
+    expect(calls.filter((c) => c.path.endsWith("/reveal"))).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Kennwort verbergen" }));
+    expect(screen.queryByText("geheim-123")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Kennwort anzeigen" })).toBeInTheDocument();
+  });
+
+  it("zeigt ohne Recht keinen Anzeigen-Knopf", async () => {
+    mockApi({
+      "GET /auth/me": { status: 200, body: READER },
+      "GET /doc-templates": { status: 200, body: [wlan] },
+      "GET /doc-records/r1": { status: 200, body: record },
+    });
+    renderAt("/doku/r1");
+    await screen.findByText("verschlüsselt hinterlegt");
+    expect(screen.queryByRole("button", { name: /anzeigen/i })).not.toBeInTheDocument();
+  });
+
+  it("zeigt den WLAN-QR-Code als data:-URL (CSP erlaubt kein blob:) und lädt ihn herunter", async () => {
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: { ...READER, can_reveal_secrets: true } },
+      "GET /doc-templates": { status: 200, body: [wlan] },
+      "GET /doc-records/r1": { status: 200, body: record },
+    });
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0h1v1H0z"/></svg>';
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      if (input === "/api/v1/doc-records/r1/wifi-qr") {
+        calls.push({ method: "POST", path: "/doc-records/r1/wifi-qr", body: undefined, headers: (init?.headers ?? {}) as Record<string, string> });
+        return new Response(svg, { status: 200, headers: { "Content-Type": "image/svg+xml" } });
+      }
+      return original(input, init);
+    }));
+    const createObjectURL = vi.fn(() => "blob:x");
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    renderAt("/doku/r1");
+    await user.click(await screen.findByRole("button", { name: "QR-Code zum Verbinden anzeigen" }));
+    const image = await screen.findByRole("img", { name: "QR-Code zum Verbinden mit dem WLAN" });
+    expect(image.getAttribute("src")).toMatch(/^data:image\/svg\+xml;charset=utf-8,/);
+    expect(decodeURIComponent(image.getAttribute("src") ?? "")).toContain("<svg");
+    expect(calls.find((c) => c.path.endsWith("/wifi-qr"))?.headers["X-CSRF-Token"]).toBe("t");
+
+    await user.click(screen.getByRole("button", { name: "Als SVG herunterladen" }));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    const blob = (createObjectURL.mock.calls[0] as unknown as [Blob])[0];
+    expect(await blob.text()).toBe(svg);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Als PNG herunterladen" })).toBeInTheDocument();
+    click.mockRestore();
+  });
+
   it("legt einen Eintrag an: Geheimnisse getrennt von den Werten", async () => {
     const calls = mockApi({
       "GET /auth/me": { status: 200, body: ADMIN },

@@ -278,8 +278,8 @@ def facts(items: list[tuple[str, str]]) -> None:
 # ====================================================================== Inhalt
 # Testergebnisse dieses Standes (Läufe vom Erstellungstag, siehe Abschnitt 15)
 RESULTS = {
-    "backend": "490 Tests bestanden, Abdeckung 92 %",
-    "frontend": "109 Tests bestanden",
+    "backend": "500 Tests bestanden, Abdeckung 92 %",
+    "frontend": "115 Tests bestanden",
     "install": "18 Tests bestanden",
     "backup": "24 Tests bestanden",
     "update": "13 Tests bestanden",
@@ -554,9 +554,9 @@ curl -fsSL https://raw.githubusercontent.com/valoryn93/nexora/main/deploy/get-ne
 """)
     p("Bei einem privaten Repository gibt man vorher einen Fine-grained Token (nur dieses "
       "Repository, Contents: Read-only) als `NEXORA_GITHUB_TOKEN` an. Alternativ das Archiv "
-      "`nexora-1.2.3.tar.gz` von Hand kopieren und installieren:")
+      "`nexora-1.2.4.tar.gz` von Hand kopieren und installieren:")
     code("""
-tar -xzf nexora-1.2.3.tar.gz && cd nexora-1.2.3
+tar -xzf nexora-1.2.4.tar.gz && cd nexora-1.2.3
 sha256sum -c SHA256SUMS
 sudo ./install.sh
 """)
@@ -612,7 +612,8 @@ sudo ./update.sh
         "Zertifikat prüfen und Fingerabdruck bestätigen.",
         "**OPNsense**: Benutzer mit lesenden Rechten und API-Schlüssel anlegen.",
         "**Home Assistant**: Langlebiges Zugangstoken (Admin für Bereiche/Geräte); HTTP nur mit Warnung.",
-        "**SSH**: Discovery › SSH; Setup-Skript je Ziel ausführen, Hostkey bestätigen.",
+        "**SSH**: Discovery › SSH; den Befehl für das Zielsystem als root ausführen (fragt nach, "
+        "installiert sudo bei Bedarf), Hostkey bestätigen.",
         "**SNMP**: Profil (v3 empfohlen) anlegen, Geräte per IP hinzufügen; Diagnose mit "
         "`sudo nexora-manage snmp-test <IP> --community <Wert>`.",
     ])
@@ -671,6 +672,8 @@ sudo ./update.sh
         ["Verwaltung › Berichte", "Kurzfassung oder vollständig erstellen (die Seite zeigt den "
                                   "Fortschritt), ansehen, herunterladen, einzeln oder mehrere löschen; "
                                   "Notfallexport (verschlüsseltes Archiv mit allen Geheimnissen)"],
+        ["Übersicht › Fehlgeschlagene Jobs", "Fehlgeschlagene und unterbrochene Jobs der letzten 24 "
+                                             "Stunden; Admins löschen Meldungen einzeln oder alle"],
         ["Verwaltung › Jobs", "Protokoll laufender und abgeschlossener Jobs; gestartet werden sie "
                               "dort, wo sie gebraucht werden"],
         ["Verwaltung › Benutzer / Audit-Log", "nur Admins; Recht „Passwörter abrufen“ je Benutzer"],
@@ -708,7 +711,8 @@ sudo ./update.sh
                       "(Download); keine Änderungen, keine Scans, kein Audit-Log, keine Benutzerverwaltung"],
         ["Recht „Passwörter abrufen“", "je Benutzer zuschaltbar (unabhängig von der Rolle): Passwörter "
                                        "und weitere Geheimnisse der Zugänge sowie Geheimnisfelder der "
-                                       "Einträge in die Zwischenablage kopieren, WLAN-QR-Code anzeigen; "
+                                       "Einträge kopieren oder 30 Sekunden im Klartext anzeigen, WLAN-QR-Code anzeigen "
+                                       "und herunterladen; "
                                        "zusammen mit der Rolle Admin auch den Notfallexport erstellen. "
                                        "Jeder Abruf steht im Audit-Log. Standard: aus"],
     ], [42, 128])
@@ -750,7 +754,18 @@ sudo ./update.sh
         "Anmeldepassworts; Passphrase nach Passwortrichtlinie und ungleich dem Anmeldepasswort; "
         "7z mit AES-256 (Schlüssel per SHA-256 über 2^19 Runden, auch Dateinamen verschlüsselt); "
         "der Klartext entsteht nur im Arbeitsspeicher; Erfolg und Ablehnung im Audit-Log.",
-        "WLAN-QR-Code nur mit dem Recht „Passwörter abrufen“, per POST, `no-store`, im Audit-Log.",
+        "WLAN-QR-Code nur mit dem Recht „Passwörter abrufen“, per POST, `no-store`, im Audit-Log; "
+        "das Bild wird als data:-Adresse eingebunden, die CSP (`img-src 'self' data:`) bleibt "
+        "unverändert.",
+        "Klartextanzeige von Geheimnissen: derselbe Abruf wie das Kopieren (POST, CSRF, Recht je "
+        "Benutzer, `no-store`, Audit-Log); der Wert liegt nur im Speicher der Seite und wird nach "
+        "30 Sekunden entfernt.",
+        "Setup-Skript für Zielsysteme: Abruf ohne Anmeldung nur mit einem 256-Bit-Token (HMAC-SHA256 "
+        "über Schlüssel-Fingerabdruck und Quelladresse, eigener abgeleiteter Schlüssel, zeitkonstanter "
+        "Vergleich); nach dem Schlüsselwechsel oder bei anderer Quelladresse ungültig. Das Skript "
+        "enthält nur den öffentlichen Schlüssel. Da das Zielsystem die interne CA nicht kennt, "
+        "prüft der Befehl das Skript gegen den SHA-256-Wert, den nur ein angemeldeter Admin sieht; "
+        "das Skript fragt vor jeder Änderung nach.",
         "Berichtsvorschau: nur für diese Antwort `object-src 'self'` (PDF-Betrachter des Browsers), "
         "weiterhin `frame-ancestors 'none'` und nosniff.",
         "Quellen: Fingerabdruck wird vor dem Senden des Tokens geprüft; Adressprüfung gegen "
@@ -872,8 +887,11 @@ sudo ./update.sh
         "Home Assistant als ein Asset; einzelne HA-Geräte sind Details, keine eigenen Assets.",
         "SSH-Discovery nur für Debian-basierte Systeme.",
         "PDF-Berichte lokal mit Download; keine Ablage auf SMB/NFS (bewusste Entscheidung für 1.0).",
-        "Passwörter der Zugänge werden nur in die Zwischenablage kopiert, nicht angezeigt; die "
-        "Zwischenablage leert Nexora nicht selbst.",
+        "Passwörter der Zugänge lassen sich mit dem Recht „Passwörter abrufen“ kopieren oder 30 "
+        "Sekunden im Klartext anzeigen; die Zwischenablage leert Nexora nicht selbst.",
+        "Der Befehl für Zielsysteme setzt `curl` auf dem Zielsystem voraus und prüft dessen TLS-"
+        "Zertifikat nicht (Integrität über den SHA-256-Wert). Der PNG-Export des WLAN-QR-Codes "
+        "ist nur von Hand in Chrome geprüft, nicht automatisiert.",
         "Topologie-Karte bei sehr großen Netzen (> 1 000 Knoten) unübersichtlich; Filter nutzen. "
         "Der Bildexport ist nur als PNG möglich.",
         "Die Statusampel beruht auf dem letzten Lebenszeichen aus Discovery, SSH oder SNMP; Geräte "

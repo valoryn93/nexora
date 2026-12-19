@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
+import hmac
 import os
 import stat
 from pathlib import Path
@@ -24,6 +26,7 @@ KEY_BYTES = 32
 NONCE_BYTES = 12
 CURRENT_KEY_VERSION = 1
 _HKDF_INFO = b"nexora/secrets/v1"
+_TOKEN_INFO = b"nexora/tokens/v1"
 
 
 class MasterKeyError(Exception):
@@ -73,7 +76,16 @@ class SecretBox:
             algorithm=hashes.SHA256(), length=KEY_BYTES, salt=None, info=_HKDF_INFO
         ).derive(master_key)
         self._aead = AESGCM(data_key)
+        # Eigener Schlüssel für Zugriffs-Token, unabhängig vom Datenschlüssel.
+        self._token_key = HKDF(
+            algorithm=hashes.SHA256(), length=KEY_BYTES, salt=None, info=_TOKEN_INFO
+        ).derive(master_key)
         self.key_version = CURRENT_KEY_VERSION
+
+    def token(self, purpose: str, data: str) -> str:
+        """Zustandsloses Token (HMAC-SHA256, hex) für einen Zweck und feste Eingabedaten."""
+        message = purpose.encode() + b"\0" + data.encode()
+        return hmac.new(self._token_key, message, hashlib.sha256).hexdigest()
 
     def encrypt(self, plaintext: bytes, associated_data: bytes) -> tuple[bytes, bytes]:
         nonce = os.urandom(NONCE_BYTES)

@@ -296,11 +296,68 @@ describe("Übersicht und System", () => {
     // Worker-Kachel entfällt; stattdessen ein Hinweis, wenn er nicht läuft
     expect(screen.queryByText("Worker online")).not.toBeInTheDocument();
     expect(screen.getByText(/Hintergrunddienst \(Worker\) läuft nicht/)).toBeInTheDocument();
-    // Fehlgeschlagene Jobs stehen nicht mehr in der Übersicht (nur unter Verwaltung › Jobs/System)
-    expect(screen.queryByText(/Job\(s\) in den letzten 24 Stunden/)).not.toBeInTheDocument();
+    // Ohne Meldungen (Liste leer) erscheint der Kasten „Fehlgeschlagene Jobs“ nicht
+    expect(screen.queryByRole("region", { name: "Fehlgeschlagene Jobs" })).not.toBeInTheDocument();
     expect(screen.queryByText("Systemstatus")).not.toBeInTheDocument();
     // Read-only sieht keine Einrichtungsschritte
     expect(screen.queryByText("Erste Schritte")).not.toBeInTheDocument();
+  });
+
+  it("zeigt fehlgeschlagene Jobs und lässt Meldungen einzeln oder gesammelt löschen", async () => {
+    const jobs = [
+      { id: "j1", label: "Discovery: pve", status: "failed", finished_at: "2026-12-19T08:00:00Z" },
+      { id: "j2", label: "SNMP-Abfrage", status: "interrupted", finished_at: "2026-12-19T07:00:00Z" },
+    ];
+    let remaining = [...jobs];
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /system/summary": { status: 200, body: { assets_by_type: {}, networks: 0, workers_online: 1, failed_jobs_24h: 2, sources: 1, reports: 1 } },
+      "GET /jobs/recent-failures": () => ({ status: 200, body: remaining }),
+      "DELETE /jobs/j1": () => { remaining = remaining.filter((j) => j.id !== "j1"); return { status: 204 }; },
+      "POST /jobs/recent-failures/clear": () => { remaining = []; return { status: 200, body: { deleted: 1 } }; },
+    });
+    const user = userEvent.setup();
+    renderAt("/");
+    const section = await screen.findByRole("region", { name: "Fehlgeschlagene Jobs" });
+    expect(within(section).getByRole("link", { name: "Discovery: pve" })).toHaveAttribute("href", "/jobs/j1");
+    expect(within(section).getByText(/Unterbrochen/)).toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: "Meldung zu Discovery: pve löschen" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/jobs/j1")).toBe(true));
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Discovery: pve" })).not.toBeInTheDocument());
+    expect(screen.getByRole("link", { name: "SNMP-Abfrage" })).toBeInTheDocument();
+    // „Alle löschen“ erscheint erst ab zwei Meldungen
+    expect(screen.queryByRole("button", { name: "Alle löschen" })).not.toBeInTheDocument();
+  });
+
+  it("Alle löschen räumt nach Rückfrage auf; Leser dürfen nicht löschen", async () => {
+    const jobs = [
+      { id: "j1", label: "A", status: "failed", finished_at: "2026-12-19T08:00:00Z" },
+      { id: "j2", label: "B", status: "failed", finished_at: "2026-12-19T07:00:00Z" },
+    ];
+    let remaining = [...jobs];
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /system/summary": { status: 200, body: { assets_by_type: {}, networks: 0, workers_online: 1, failed_jobs_24h: 2 } },
+      "GET /jobs/recent-failures": () => ({ status: 200, body: remaining }),
+      "POST /jobs/recent-failures/clear": () => { remaining = []; return { status: 200, body: { deleted: 2 } }; },
+    });
+    const user = userEvent.setup();
+    renderAt("/");
+    await user.click(await screen.findByRole("button", { name: "Alle löschen" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Löschen" }));
+    await waitFor(() => expect(calls.some((c) => c.path === "/jobs/recent-failures/clear")).toBe(true));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Fehlgeschlagene Jobs" })).not.toBeInTheDocument());
+  });
+
+  it("zeigt Lesern die Meldungen ohne Löschknöpfe", async () => {
+    mockApi({
+      "GET /auth/me": { status: 200, body: READER },
+      "GET /system/summary": { status: 200, body: { assets_by_type: {}, networks: 0, workers_online: 1, failed_jobs_24h: 1 } },
+      "GET /jobs/recent-failures": { status: 200, body: [{ id: "j1", label: "A", status: "failed", finished_at: "2026-12-19T08:00:00Z" }] },
+    });
+    renderAt("/");
+    expect(await screen.findByRole("region", { name: "Fehlgeschlagene Jobs" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /löschen/i })).not.toBeInTheDocument();
   });
 
   it("führt Administratoren durch die ersten Schritte", async () => {

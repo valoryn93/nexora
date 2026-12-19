@@ -19,6 +19,9 @@ class SecretStore:
     def __init__(self, box: SecretBox) -> None:
         self._box = box
 
+    def token(self, purpose: str, data: str) -> str:
+        return self._box.token(purpose, data)
+
     async def create(self, db: AsyncSession, purpose: str, plaintext: str) -> Secret:
         secret_id = uuid.uuid4()
         nonce, ciphertext = self._box.encrypt(plaintext.encode("utf-8"), _aad(secret_id, purpose))

@@ -568,6 +568,10 @@ class JobOut(BaseModel):
         return cls(label=label, **data)
 
 
+class DeletedOut(BaseModel):
+    deleted: int
+
+
 class JobPage(BaseModel):
     items: list[JobOut]
     next_cursor: str | None

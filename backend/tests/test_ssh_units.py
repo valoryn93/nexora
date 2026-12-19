@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -125,6 +126,67 @@ def test_setup_script_rendering(tmp_path: Path) -> None:
     identity.public_key = "ssh-ed25519 AAAA' && boom"
     with pytest.raises(ValidationFailed):
         service.setup_script(identity, "192.168.10.30")
+
+
+def _confirm_function(script: str) -> str:
+    start = script.index("confirm() {")
+    return script[start : script.index("\n}\n", start) + 3]
+
+
+def _run_confirm(script: str, answer: str | None, *, assume_yes: bool = False) -> int:
+    """Führt confirm() mit Steuerterminal (Antwort per Terminal) oder ohne Terminal aus."""
+    import pty
+
+    body = f"ASSUME_YES={int(assume_yes)}\n{_confirm_function(script)}\nconfirm 'Frage?'\n"
+    if answer is None:
+        return subprocess.run(
+            ["setsid", "sh", "-c", body], stdin=subprocess.DEVNULL, capture_output=True, check=False
+        ).returncode
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvp("sh", ["sh", "-c", body])  # noqa: S606 (feste Testkommandos)
+    os.read(fd, 1024)  # Frage
+    os.write(fd, answer.encode())
+    _, status = os.waitpid(pid, 0)
+    os.close(fd)
+    return os.waitstatus_to_exitcode(status)
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [("j\n", 0), ("J\n", 0), ("ja\n", 0), ("yes\n", 0), ("n\n", 1), ("\n", 1), ("x\n", 1)],
+)
+def test_setup_confirmation(answer: str, code: int) -> None:
+    from nexora.db.models import SshIdentity
+    from nexora.services import ssh as service
+
+    _, public, fingerprint = generate_identity()
+    script = service.setup_script(
+        SshIdentity(public_key=public, fingerprint=fingerprint), "192.168.10.30"
+    )
+    assert _run_confirm(script, answer) == code
+    # ohne Terminal und ohne --yes wird nie ausgeführt; mit --yes ohne Rückfrage
+    assert _run_confirm(script, None) == 1
+    assert _run_confirm(script, None, assume_yes=True) == 0
+
+
+def test_setup_script_options(tmp_path: Path) -> None:
+    from nexora.db.models import SshIdentity
+    from nexora.services import ssh as service
+
+    _, public, fingerprint = generate_identity()
+    script = service.setup_script(
+        SshIdentity(public_key=public, fingerprint=fingerprint), "192.168.10.30"
+    )
+    assert "apt-get install -y sudo" in script and "--yes" in script
+    path = tmp_path / "setup.sh"
+    path.write_text(script)
+    assert subprocess.run(["sh", "-n", str(path)], check=False).returncode == 0
+    if os.geteuid() != 0:
+        bad = subprocess.run(
+            ["sh", str(path), "--yes"], capture_output=True, text=True, check=False
+        )
+        assert bad.returncode == 1 and "als root" in bad.stderr
 
 
 def test_default_source(tmp_path: Path) -> None:
