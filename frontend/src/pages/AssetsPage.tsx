@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { api, errorMessage } from "../api/client";
 import {
@@ -11,6 +11,7 @@ import {
 } from "../api/inventory";
 import { useSites } from "../api/knowledge";
 import { useAuth } from "../auth/AuthContext";
+import AssetBulkBar from "../components/AssetBulkBar";
 import { useDebounced } from "../components/hooks";
 import StatusDot from "../components/StatusDot";
 import { Alert, Badge, Button, Field, Select, formatDateTime } from "../components/ui";
@@ -50,6 +51,21 @@ export default function AssetsPage() {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
+  const isAdmin = me?.role === "admin";
+
+  // Auswahl für die Sammeländerung; ein anderer Filter beginnt mit leerer Auswahl.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  useEffect(() => setSelected(new Set()), [search, type, status, site]);
+  const shownIds = items.map((a) => a.id);
+  const allSelected = shownIds.length > 0 && shownIds.every((id) => selected.has(id));
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(shownIds));
   const filtered = Boolean(search || type || status || site);
   const hasSites = (sites.data?.length ?? 0) > 0;
 
@@ -100,10 +116,22 @@ export default function AssetsPage() {
       </div>
 
       {query.error && <Alert>{errorMessage(query.error)}</Alert>}
+      {isAdmin && <AssetBulkBar ids={[...selected]} onClear={() => setSelected(new Set())} />}
       <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-600 dark:bg-slate-900 dark:text-slate-400">
             <tr>
+              {isAdmin && (
+                <th scope="col" className="w-8 px-3 py-2">
+                  <input
+                    type="checkbox"
+                    aria-label="Alle angezeigten Assets auswählen"
+                    checked={allSelected}
+                    onChange={toggleAll}
+                    disabled={shownIds.length === 0}
+                  />
+                </th>
+              )}
               <th scope="col" className="w-8 px-3 py-2"><span className="sr-only">Zustand</span></th>
               <th scope="col" className="px-3 py-2">Name</th>
               <th scope="col" className="hidden px-3 py-2 sm:table-cell">Typ</th>
@@ -120,6 +148,16 @@ export default function AssetsPage() {
                 className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900"
                 onClick={() => navigate(`/assets/${a.id}`)}
               >
+                {isAdmin && (
+                  <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      aria-label={`${a.name} auswählen`}
+                      checked={selected.has(a.id)}
+                      onChange={() => toggle(a.id)}
+                    />
+                  </td>
+                )}
                 <td className="px-3 py-2"><StatusDot health={a.health ?? "unknown"} /></td>
                 <td className="px-3 py-2">
                   <Link to={`/assets/${a.id}`} className="font-medium hover:underline" onClick={(e) => e.stopPropagation()}>
@@ -156,7 +194,7 @@ export default function AssetsPage() {
             ))}
             {!query.isPending && items.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-6 text-sm text-slate-600">
+                <td colSpan={isAdmin ? 8 : 7} className="px-4 py-6 text-sm text-slate-600">
                   {filtered ? "Keine Assets passen zu diesem Filter." : "Noch keine Assets. Lege eines an oder richte eine Discovery-Quelle ein."}
                 </td>
               </tr>

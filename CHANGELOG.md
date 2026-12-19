@@ -2,6 +2,10 @@
 
 Alle relevanten Änderungen an Nexora. Versionierung nach Semantic Versioning.
 
+Version 1.2.2 – 19.12.2026
+- Added: Sammeländerung in der Assetliste (nur Admins): Assets per Kontrollkästchen markieren und „Verbunden mit“, „Läuft auf“, Standort oder Funktion gemeinsam setzen oder leeren. Die Änderung gilt ganz oder gar nicht, jedes Asset durchläuft dieselben Prüfungen wie die Einzeländerung (Ziel passt, kein Kreis), und die Historie jedes Assets hält sie einzeln fest. Zeigt das Ziel auf ein markiertes Asset, bleibt dieses dafür unverändert.
+- Added: API POST /assets/bulk-update (höchstens 200 Assets je Aufruf).
+
 Version 1.2.1 – 18.12.2026
 - Fixed: Discovery der OPNsense brach vor Version 24.1 mit „Schnittstellen nicht lesbar“ ab, weil dort die Schnittstellen-Übersicht fehlt (HTTP 404). Nexora liest die Schnittstellen jetzt ersatzweise über die Diagnose-API; die Fehlermeldung unterscheidet fehlenden Endpunkt (404) und fehlendes Recht (403).
 - Added: Bootstrap-Skript deploy/get-nexora.sh für die Blanko-Installation in einem frischen LXC mit einem Befehl: lädt das Release (auch aus privatem Repository mit Token), prüft die Prüfsumme, schlägt Hostname mit DNS-Suffix und IP-Adresse vor und startet install.sh.

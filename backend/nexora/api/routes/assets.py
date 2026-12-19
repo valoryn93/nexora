@@ -11,6 +11,8 @@ from nexora.api.deps import AdminPrincipal, Db, UserPrincipal, parse_if_match
 from nexora.api.schemas_inventory import (
     AddressIn,
     AddressOut,
+    AssetBulkIn,
+    AssetBulkOut,
     AssetCreateIn,
     AssetDetailOut,
     AssetListItem,
@@ -94,6 +96,14 @@ async def list_assets(
 async def create_asset(body: AssetCreateIn, principal: AdminPrincipal, db: Db) -> AssetDetailOut:
     asset = await assets.create_asset(db, body.model_dump(), principal.user)
     return await _detail(db, asset)
+
+
+@router.post("/assets/bulk-update", response_model=AssetBulkOut)
+async def bulk_update_assets(body: AssetBulkIn, principal: AdminPrincipal, db: Db) -> AssetBulkOut:
+    updated, unchanged = await assets.bulk_update(
+        db, body.ids, body.changes.model_dump(exclude_unset=True), principal.user
+    )
+    return AssetBulkOut(updated=updated, unchanged=unchanged)
 
 
 @router.get("/assets/{asset_id}", response_model=AssetDetailOut)

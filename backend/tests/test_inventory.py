@@ -370,3 +370,114 @@ async def test_readonly_can_read_but_not_write(app: FastAPI, client: AsyncClient
     assert (await client.get("/api/v1/networks")).status_code == 200
     denied = await _patch(client, f"/assets/{asset['id']}", {"name": "x"}, 1)
     assert denied.status_code == 403
+
+
+# ------------------------------------------------------------ Sammeländerung
+
+
+async def test_bulk_update_connected_to_site_and_role(client: AsyncClient) -> None:
+    switch = await _asset(client, name="switch01", asset_type="switch")
+    a = await _asset(client, name="dns01", asset_type="lxc")
+    b = await _asset(client, name="web01", asset_type="lxc")
+    site = (await _post(client, "/sites", {"name": "Tatern"})).json()
+
+    response = await _post(
+        client,
+        "/assets/bulk-update",
+        {
+            "ids": [a["id"], b["id"], switch["id"]],
+            "changes": {"connected_to_id": switch["id"], "site_id": site["id"]},
+        },
+    )
+    assert response.status_code == 200, response.text
+    # Der Switch selbst bleibt unverändert beim Ziel „sich selbst“, bekommt aber den Standort.
+    assert response.json() == {"updated": 3, "unchanged": 0}
+    for asset_id, connected in ((a["id"], True), (b["id"], True), (switch["id"], False)):
+        detail = (await client.get(f"/api/v1/assets/{asset_id}")).json()
+        assert detail["asset"]["site_id"] == site["id"]
+        assert (detail["asset"]["connected_to_id"] == switch["id"]) is connected
+        assert detail["asset"]["version"] == 2
+
+    # Zweiter Lauf mit denselben Werten ändert nichts und erhöht keine Version.
+    again = await _post(
+        client,
+        "/assets/bulk-update",
+        {"ids": [a["id"], b["id"]], "changes": {"connected_to_id": switch["id"]}},
+    )
+    assert again.json() == {"updated": 0, "unchanged": 2}
+
+    # null leert das Feld; Funktion wird für alle gesetzt.
+    cleared = await _post(
+        client,
+        "/assets/bulk-update",
+        {"ids": [a["id"], b["id"]], "changes": {"connected_to_id": None, "role": "Webdienst"}},
+    )
+    assert cleared.json() == {"updated": 2, "unchanged": 0}
+    detail = (await client.get(f"/api/v1/assets/{a['id']}")).json()
+    assert detail["asset"]["connected_to_id"] is None
+    assert detail["asset"]["role"] == "Webdienst"
+    history = (await client.get(f"/api/v1/assets/{a['id']}/history")).json()
+    assert [e["action"] for e in history].count("updated") == 2
+
+
+async def test_bulk_update_is_all_or_nothing(client: AsyncClient) -> None:
+    host = await _asset(client, name="pve01", asset_type="pve_node")
+    printer = await _asset(client, name="drucker", asset_type="printer")
+    ok = await _asset(client, name="aaa-ok", asset_type="lxc")
+    bad = await _asset(client, name="zzz-bad", asset_type="lxc")
+    # Auf einem Drucker kann nichts „laufen“: das Ziel ist für alle ungültig.
+    response = await _post(
+        client,
+        "/assets/bulk-update",
+        {"ids": [ok["id"], bad["id"]], "changes": {"parent_id": printer["id"]}},
+    )
+    assert response.status_code == 422
+    assert "aaa-ok" in response.json()["detail"]
+    for asset in (ok, bad):
+        detail = (await client.get(f"/api/v1/assets/{asset['id']}")).json()
+        assert detail["asset"]["parent_id"] is None and detail["asset"]["version"] == 1
+
+    # Ein Kreis bei nur einem der Assets rollt auch die übrigen zurück.
+    await _patch(client, f"/assets/{host['id']}", {"connected_to_id": bad["id"]}, 1)
+    response = await _post(
+        client,
+        "/assets/bulk-update",
+        {"ids": [ok["id"], bad["id"]], "changes": {"connected_to_id": host["id"]}},
+    )
+    assert response.status_code == 422
+    detail = (await client.get(f"/api/v1/assets/{ok['id']}")).json()
+    assert detail["asset"]["connected_to_id"] is None
+
+
+async def test_bulk_update_validation_and_permissions(app: FastAPI, client: AsyncClient) -> None:
+    asset = await _asset(client, name="dns01", asset_type="lxc")
+    missing = "00000000-0000-4000-8000-000000000001"
+    for body in (
+        {"ids": [], "changes": {"role": "x"}},
+        {"ids": [asset["id"], asset["id"]], "changes": {"role": "x"}},
+        {"ids": [asset["id"]], "changes": {}},
+        {"ids": [asset["id"]], "changes": {"name": "neu"}},
+        {"ids": ["kein-uuid"], "changes": {"role": "x"}},
+    ):
+        assert (await _post(client, "/assets/bulk-update", body)).status_code == 422, body
+    gone = await _post(client, "/assets/bulk-update", {"ids": [missing], "changes": {"role": "x"}})
+    assert gone.status_code == 404
+    unknown_site = await _post(
+        client,
+        "/assets/bulk-update",
+        {"ids": [asset["id"]], "changes": {"site_id": missing}},
+    )
+    assert unknown_site.status_code == 404  # wie bei der Einzeländerung
+    # Ohne CSRF-Header abgelehnt
+    assert (
+        await client.post(
+            "/api/v1/assets/bulk-update", json={"ids": [asset["id"]], "changes": {"role": "x"}}
+        )
+    ).status_code == 403
+
+    await make_user(app, "leser", role=Role.READONLY)
+    await logged_in(client, "leser")
+    denied = await _post(
+        client, "/assets/bulk-update", {"ids": [asset["id"]], "changes": {"role": "x"}}
+    )
+    assert denied.status_code == 403

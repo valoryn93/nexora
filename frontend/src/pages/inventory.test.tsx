@@ -55,6 +55,64 @@ describe("Assets", () => {
     expect(calls.filter((c) => c.path === "/assets").length).toBeGreaterThanOrEqual(2);
   });
 
+  it("ordnet mehrere markierte Assets gemeinsam zu (nur Admin)", async () => {
+    const second = { ...asset, id: "a2", name: "dns01", asset_type: "lxc", version: 1 };
+    const rows = [
+      { ...asset, primary_address: null, os: null, parent_name: null, health: "ok" },
+      { ...second, primary_address: null, os: null, parent_name: null, health: "ok" },
+    ];
+    const calls = mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /assets": { status: 200, body: { items: rows, next_cursor: null } },
+      "GET /sites": { status: 200, body: [] },
+      "POST /assets/bulk-update": { status: 200, body: { updated: 1, unchanged: 1 } },
+    });
+    const user = userEvent.setup();
+    renderAt("/assets");
+    await user.click(await screen.findByRole("checkbox", { name: "pve01 auswählen" }));
+    await user.click(screen.getByRole("checkbox", { name: "dns01 auswählen" }));
+    const bar = screen.getByRole("region", { name: "Sammeländerung" });
+    expect(within(bar).getByText("2 Assets ausgewählt")).toBeInTheDocument();
+    await user.click(within(bar).getByRole("button", { name: /Gemeinsam zuordnen/ }));
+    await user.selectOptions(within(bar).getByLabelText("Verbunden mit"), "a1");
+    await user.click(within(bar).getByRole("button", { name: "Anwenden" }));
+    expect(await screen.findByText("1 geändert, 1 unverändert.")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      ids: ["a1", "a2"],
+      changes: { connected_to_id: "a1" },
+    });
+    // Nach dem Anwenden ist die Auswahl leer
+    expect(screen.queryByRole("region", { name: "Sammeländerung" })).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "pve01 auswählen" })).not.toBeChecked();
+  });
+
+  it("zeigt die Auswahl nur Admins und meldet Fehler der Sammeländerung", async () => {
+    mockApi({
+      "GET /auth/me": { status: 200, body: READER },
+      "GET /assets": { status: 200, body: { items: [{ ...asset, primary_address: null, os: null, parent_name: null, health: "ok" }], next_cursor: null } },
+    });
+    renderAt("/assets");
+    await screen.findByRole("link", { name: "pve01" });
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  it("zeigt den Fehler, wenn die Sammeländerung abgelehnt wird", async () => {
+    mockApi({
+      "GET /auth/me": { status: 200, body: ADMIN },
+      "GET /assets": { status: 200, body: { items: [{ ...asset, primary_address: null, os: null, parent_name: null, health: "ok" }], next_cursor: null } },
+      "GET /sites": { status: 200, body: [] },
+      "POST /assets/bulk-update": problem(422, "validation_failed", "„pve01“: Auf „drucker“ kann nichts laufen."),
+    });
+    const user = userEvent.setup();
+    renderAt("/assets");
+    await user.click(await screen.findByRole("checkbox", { name: "pve01 auswählen" }));
+    await user.click(screen.getByRole("button", { name: /Gemeinsam zuordnen/ }));
+    await user.click(screen.getByRole("button", { name: "Anwenden" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Auf „drucker“ kann nichts laufen");
+    // Auswahl bleibt erhalten, damit man korrigieren kann
+    expect(screen.getByRole("checkbox", { name: "pve01 auswählen" })).toBeChecked();
+  });
+
   it("legt ein Asset an", async () => {
     const calls = mockApi({
       "GET /auth/me": { status: 200, body: ADMIN },

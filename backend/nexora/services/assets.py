@@ -647,6 +647,47 @@ async def update_asset(
     return asset
 
 
+async def bulk_update(
+    db: AsyncSession, ids: list[uuid.UUID], changes: dict[str, Any], actor: User
+) -> tuple[int, int]:
+    """Dieselben Änderungen für mehrere Assets, ganz oder gar nicht.
+
+    Jedes Asset durchläuft die Prüfungen von ``update_asset``; scheitert eines, wird nichts
+    geändert (die Transaktion wird zurückgerollt) und die Meldung nennt das Asset. Das
+    Asset, auf das gezeigt wird, übergeht die Änderung für sich selbst. Die Änderungen
+    stehen einzeln in der Historie jedes Assets.
+    """
+    # In fester Reihenfolge sperren, damit gleichzeitige Sammeländerungen nicht blockieren.
+    rows = (
+        (
+            await db.execute(
+                select(Asset).where(Asset.id.in_(ids)).order_by(Asset.id).with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if len(rows) != len(ids):
+        raise NotFoundError("Mindestens eines der ausgewählten Assets existiert nicht mehr.")
+    updated = unchanged = 0
+    for asset in sorted(rows, key=lambda a: a.name.lower()):
+        data = {
+            key: value
+            for key, value in changes.items()
+            if not (key in ("parent_id", "connected_to_id") and value == asset.id)
+        }
+        before = asset.version
+        try:
+            await update_asset(db, asset, data, expected_version=before, actor=actor)
+        except ValidationFailed as exc:
+            raise ValidationFailed(f"„{asset.name}“: {exc.detail}") from exc
+        if asset.version != before:
+            updated += 1
+        else:
+            unchanged += 1
+    return updated, unchanged
+
+
 async def delete_asset(db: AsyncSession, asset: Asset, actor: User) -> None:
     snapshot = {k: history.jsonable(getattr(asset, k)) for k in ("name", "asset_type", "hostname")}
     asset_id = asset.id

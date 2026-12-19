@@ -278,8 +278,8 @@ def facts(items: list[tuple[str, str]]) -> None:
 # ====================================================================== Inhalt
 # Testergebnisse dieses Standes (Läufe vom Erstellungstag, siehe Abschnitt 15)
 RESULTS = {
-    "backend": "482 Tests bestanden, Abdeckung 92 %",
-    "frontend": "103 Tests bestanden",
+    "backend": "487 Tests bestanden, Abdeckung 92 %",
+    "frontend": "106 Tests bestanden",
     "install": "18 Tests bestanden",
     "backup": "24 Tests bestanden",
     "update": "13 Tests bestanden",
@@ -554,9 +554,9 @@ curl -fsSL https://raw.githubusercontent.com/valoryn93/nexora/main/deploy/get-ne
 """)
     p("Bei einem privaten Repository gibt man vorher einen Fine-grained Token (nur dieses "
       "Repository, Contents: Read-only) als `NEXORA_GITHUB_TOKEN` an. Alternativ das Archiv "
-      "`nexora-1.2.1.tar.gz` von Hand kopieren und installieren:")
+      "`nexora-1.2.2.tar.gz` von Hand kopieren und installieren:")
     code("""
-tar -xzf nexora-1.2.1.tar.gz && cd nexora-1.2.1
+tar -xzf nexora-1.2.2.tar.gz && cd nexora-1.2.2
 sha256sum -c SHA256SUMS
 sudo ./install.sh
 """)
@@ -628,7 +628,9 @@ sudo ./update.sh
         ["Inventar › Assets", "Tabelle mit Statusampel, IP-Adresse, Betriebssystem, Host und „zuletzt "
                               "gesehen“; Suche und Filter wirken sofort und stehen in der Adresse. "
                               "Beim Bearbeiten „Läuft auf“ (Host) und „Verbunden mit“ (Gerät, "
-                              "hinter dem es im Netz hängt). "
+                              "hinter dem es im Netz hängt). Admins können mehrere Assets in der Liste "
+                              "markieren und „Verbunden mit“, „Läuft auf“, Standort oder Funktion "
+                              "gemeinsam setzen (ganz oder gar nicht). "
                               "Detail mit Reitern Übersicht (inkl. Netzwerk, Schnittstellen, „Läuft "
                               "hier“, „Hier angebunden“), "
                               "Dokumentation, Dienste & Zugänge, Systemdaten (System, Links, SNMP, SSH, "
